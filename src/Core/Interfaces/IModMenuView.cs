@@ -18,6 +18,7 @@ internal interface IModMenuView
     event Action? ViewClosing;
     event Action? ToggleNoErrorsRequested;
     event Action? ToggleHighlighterRequested;
+    event Action<int>? BrushRadiusChanged;
     event Action? CompleteActiveColorRequested;
     event Action? AutoCalibrateRequested;
     event Action? ResetCalibrationRequested;
@@ -28,6 +29,7 @@ internal interface IModMenuView
     void LoadSettings(AppSettings settings);
     AppSettings ReadHotkeysFromView(AppSettings current);
     void SetModStates(ModStates states);
+    void SetBrushRadius(int radius);
     void SetTelemetry(string grid, string colors, string pixel);
     void SetCalibrationStatus(string text, bool isReady);
     void SetFooterText(string text);

@@ -117,6 +117,55 @@ internal sealed class GameModService : IGameModService
         return !string.IsNullOrEmpty(managedDir) && _ipc.IsEngineCommandActive(managedDir);
     }
 
+    public int GetBrushRadius()
+    {
+        return _ipc.ReadBrushRadius(_locator.FindManagedDirectory());
+    }
+
+    public bool SetBrushRadius(int radius, out string statusMessage)
+    {
+        statusMessage = string.Empty;
+        string? managedDir = _locator.FindManagedDirectory();
+        if (string.IsNullOrEmpty(managedDir))
+        {
+            statusMessage = "Cartella Coloring Pixels non trovata";
+            return false;
+        }
+
+        try
+        {
+            int clamped = Math.Clamp(radius, 0, 2);
+            _ipc.WriteBrushRadius(managedDir, clamped);
+
+            string label = clamped switch { 1 => "3×3", 2 => "5×5", _ => "1×1" };
+            if (_patcher.IsHookV4Installed(managedDir))
+            {
+                statusMessage = $"Pennello {label} attivo live";
+                return true;
+            }
+
+            if (_locator.IsGameRunning())
+            {
+                statusMessage = $"Pennello {label} salvato (riavvia 1 volta)";
+                return true;
+            }
+
+            if (_patcher.InstallOrUpgradeIlHook(managedDir, out string err))
+            {
+                statusMessage = $"Pennello {label} pronto";
+                return true;
+            }
+
+            statusMessage = "Errore patch DLL: " + err;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Errore pennello: " + ex.Message;
+            return false;
+        }
+    }
+
     public bool SetModStates(ModStates states, out string statusMessage)
     {
         statusMessage = string.Empty;

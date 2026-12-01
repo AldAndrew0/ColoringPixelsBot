@@ -14,6 +14,8 @@ internal sealed class DarkDropdown : Control
     private bool _isHovered;
     private readonly ContextMenuStrip _menu;
 
+    public event Action<string>? SelectionChanged;
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string SelectedItem
     {
@@ -65,6 +67,7 @@ internal sealed class DarkDropdown : Control
             {
                 _selectedIndex = captureIdx;
                 Invalidate();
+                SelectionChanged?.Invoke(SelectedItem);
             };
             _menu.Items.Add(item);
         }

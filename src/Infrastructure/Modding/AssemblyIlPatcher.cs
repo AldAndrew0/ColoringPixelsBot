@@ -17,17 +17,21 @@ internal sealed class AssemblyIlPatcher
     private const string FieldLastStateHash = "PB_LastStateHash";
     private const string FieldHookV31       = "PB_HookV31";
     private const string FieldHookV40       = "PB_HookV40";
+    private const string FieldHookV41       = "PB_HookV41";
     private const string FieldEngineMode    = "PB_EngineMode";
     private const string FieldEngineBudget  = "PB_EngineBudget";
+    private const string FieldBrushRadius   = "PB_BrushRadius";
     private const string MethodSyncFlags    = "PB_SyncFlags";
     private const string MethodExportState  = "PB_ExportFullState";
     private const string MethodInEngineStep = "PB_InEngineStep";
+    private const string MethodApplyBrush   = "PB_ApplyBrush";
 
     private const string FlagFileNoErrors    = GameStateIpcBridge.FlagFileNoErrors;
     private const string FlagFileHighlighter = GameStateIpcBridge.FlagFileHighlighter;
     private const string FlagFileSyncReq     = GameStateIpcBridge.FlagFileSyncReq;
     private const string StateFileName       = GameStateIpcBridge.StateFileName;
     private const string EngineCmdFileName   = GameStateIpcBridge.EngineCmdFileName;
+    private const string BrushCfgFileName    = GameStateIpcBridge.BrushCfgFileName;
 
     private readonly SteamGameLocator _locator;
 
@@ -101,9 +105,11 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHighlighter) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV31) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV40) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV41) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
-                   clickTest.Methods.Any(m => m.Name == MethodInEngineStep);
+                   clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
+                   clickTest.Methods.Any(m => m.Name == MethodApplyBrush);
         }
         catch
         {
@@ -1101,6 +1107,13 @@ internal sealed class AssemblyIlPatcher
                 clickTest.Fields.Add(fldHookV40);
             }
 
+            FieldDefinition? fldHookV41 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV41);
+            if (fldHookV41 == null)
+            {
+                fldHookV41 = new FieldDefinition(FieldHookV41, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV41);
+            }
+
             FieldDefinition? fldEngMode = clickTest.Fields.FirstOrDefault(f => f.Name == FieldEngineMode);
             if (fldEngMode == null)
             {
@@ -1113,6 +1126,13 @@ internal sealed class AssemblyIlPatcher
             {
                 fldEngBudget = new FieldDefinition(FieldEngineBudget, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Int32);
                 clickTest.Fields.Add(fldEngBudget);
+            }
+
+            FieldDefinition? fldBrushRadius = clickTest.Fields.FirstOrDefault(f => f.Name == FieldBrushRadius);
+            if (fldBrushRadius == null)
+            {
+                fldBrushRadius = new FieldDefinition(FieldBrushRadius, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Int32);
+                clickTest.Fields.Add(fldBrushRadius);
             }
 
             MethodReference fileReadAllRef = mod.ImportReference(fileType.Methods.First(m => m.Name == "ReadAllText" && m.Parameters.Count == 1));
@@ -1168,8 +1188,11 @@ internal sealed class AssemblyIlPatcher
             mEng.Body.Variables.Add(vC);
 
             string engineCmdFull = Path.Combine(managedDir, EngineCmdFileName);
+            string brushCfgFull  = Path.Combine(managedDir, BrushCfgFileName);
             ILProcessor ilE = mEng.Body.GetILProcessor();
 
+            Instruction lblBrushCheck   = ilE.Create(OpCodes.Ldstr, brushCfgFull);
+            Instruction lblBrushZero    = ilE.Create(OpCodes.Ldc_I4_0);
             Instruction lblCmdMode2     = ilE.Create(OpCodes.Ldc_I4_2);
             Instruction lblCmdMissing   = ilE.Create(OpCodes.Ldc_I4_0);
             Instruction lblAfterCmdSync = ilE.Create(OpCodes.Ldsfld, fldEngMode);
@@ -1191,13 +1214,41 @@ internal sealed class AssemblyIlPatcher
             Instruction lblSkipDelCmd   = ilE.Create(OpCodes.Ldarg_0);
             Instruction lblEngRet       = ilE.Create(OpCodes.Ret);
 
-            // 1. Sincronizza pb_engine.cmd ogni 8 frame: if ((PB_Tick & 7) == 0)
+            // 1. Sincronizza pb_engine.cmd e pb_brush.cfg ogni 8 frame: if ((PB_Tick & 7) == 0)
             ilE.Emit(OpCodes.Ldsfld, fldTick);
             ilE.Emit(OpCodes.Ldc_I4_7);
             ilE.Emit(OpCodes.And);
             ilE.Emit(OpCodes.Brtrue, lblAfterCmdSync);
 
-            ilE.Emit(OpCodes.Ldstr, engineCmdFull);
+            // 1a. Legge pb_brush.cfg -> PB_BrushRadius (0..2)
+            ilE.Append(lblBrushCheck);
+            ilE.Emit(OpCodes.Call, fileExistsRef);
+            ilE.Emit(OpCodes.Brfalse, lblBrushZero);
+
+            ilE.Emit(OpCodes.Ldstr, brushCfgFull);
+            ilE.Emit(OpCodes.Call, fileReadAllRef);
+            ilE.Emit(OpCodes.Ldloca_S, vCmd);
+            ilE.Emit(OpCodes.Call, intTryParseRef);
+            ilE.Emit(OpCodes.Brfalse, lblBrushZero);
+
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Ldc_I4_0);
+            ilE.Emit(OpCodes.Ble, lblBrushZero);
+
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Ldc_I4_2);
+            ilE.Emit(OpCodes.Bgt, lblBrushZero);
+
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Stsfld, fldBrushRadius);
+            Instruction lblCheckEngineFile = ilE.Create(OpCodes.Ldstr, engineCmdFull);
+            ilE.Emit(OpCodes.Br, lblCheckEngineFile);
+
+            ilE.Append(lblBrushZero);
+            ilE.Emit(OpCodes.Stsfld, fldBrushRadius);
+
+            // 1b. Legge pb_engine.cmd -> PB_EngineMode / PB_EngineBudget
+            ilE.Append(lblCheckEngineFile);
             ilE.Emit(OpCodes.Call, fileExistsRef);
             ilE.Emit(OpCodes.Brfalse, lblCmdMissing);
 
@@ -1523,6 +1574,259 @@ internal sealed class AssemblyIlPatcher
                 Instruction upFirst = mUpdate.Body.Instructions[0];
                 ilUpEng.InsertBefore(upFirst, ilUpEng.Create(OpCodes.Ldarg_0));
                 ilUpEng.InsertBefore(upFirst, ilUpEng.Create(OpCodes.Call, mEng));
+            }
+
+            // ── D. INSTALLA / AGGIORNA HOOK V4.1 (PENNELLO LARGO 3x3 / 5x5) ────────
+            MethodDefinition? existingBrush = clickTest.Methods.FirstOrDefault(m => m.Name == MethodApplyBrush);
+            bool alreadyHadBrushMethod = existingBrush != null;
+            MethodDefinition mBrush = existingBrush ?? new MethodDefinition(MethodApplyBrush, MethodAttributes.Public, mod.TypeSystem.Void);
+            if (!alreadyHadBrushMethod)
+            {
+                mBrush.Parameters.Add(new ParameterDefinition("cx", ParameterAttributes.None, mod.TypeSystem.Int32));
+                mBrush.Parameters.Add(new ParameterDefinition("cy", ParameterAttributes.None, mod.TypeSystem.Int32));
+                clickTest.Methods.Add(mBrush);
+            }
+
+            mBrush.Body.Instructions.Clear();
+            mBrush.Body.Variables.Clear();
+            mBrush.Body.ExceptionHandlers.Clear();
+            mBrush.Body.InitLocals = true;
+
+            var bR      = new VariableDefinition(mod.TypeSystem.Int32); // 0
+            var bTarget = new VariableDefinition(mod.TypeSystem.Int32); // 1
+            var bDy     = new VariableDefinition(mod.TypeSystem.Int32); // 2
+            var bNy     = new VariableDefinition(mod.TypeSystem.Int32); // 3
+            var bDx     = new VariableDefinition(mod.TypeSystem.Int32); // 4
+            var bNx     = new VariableDefinition(mod.TypeSystem.Int32); // 5
+            var bMv     = new VariableDefinition(mod.TypeSystem.Int32); // 6
+            mBrush.Body.Variables.Add(bR);
+            mBrush.Body.Variables.Add(bTarget);
+            mBrush.Body.Variables.Add(bDy);
+            mBrush.Body.Variables.Add(bNy);
+            mBrush.Body.Variables.Add(bDx);
+            mBrush.Body.Variables.Add(bNx);
+            mBrush.Body.Variables.Add(bMv);
+
+            ILProcessor ilB = mBrush.Body.GetILProcessor();
+
+            Instruction bGifOk   = ilB.Create(OpCodes.Ldloc_0);
+            Instruction bDyBody  = ilB.Create(OpCodes.Ldarg_2);
+            Instruction bDxBody  = ilB.Create(OpCodes.Ldloc_S, bDx);
+            Instruction bDxNot0  = ilB.Create(OpCodes.Ldarg_1);
+            Instruction bSkipGif = ilB.Create(OpCodes.Ldarg_0);
+            Instruction bDxInc   = ilB.Create(OpCodes.Ldloc_S, bDx);
+            Instruction bDxCheck = ilB.Create(OpCodes.Ldloc_S, bDx);
+            Instruction bDyInc   = ilB.Create(OpCodes.Ldloc_2);
+            Instruction bDyCheck = ilB.Create(OpCodes.Ldloc_2);
+            Instruction bRet     = ilB.Create(OpCodes.Ret);
+
+            // int r = PB_BrushRadius; if (r <= 0 || gameOver || ...) return;
+            ilB.Emit(OpCodes.Ldsfld, fldBrushRadius);
+            ilB.Emit(OpCodes.Stloc_0);
+            ilB.Emit(OpCodes.Ldloc_0);
+            ilB.Emit(OpCodes.Ldc_I4_0);
+            ilB.Emit(OpCodes.Ble, bRet);
+
+            ilB.Emit(OpCodes.Ldarg_0); ilB.Emit(OpCodes.Ldfld, fGameOver);        ilB.Emit(OpCodes.Brtrue, bRet);
+            ilB.Emit(OpCodes.Ldarg_0); ilB.Emit(OpCodes.Ldfld, fCrossLevel);      ilB.Emit(OpCodes.Brfalse, bRet);
+            ilB.Emit(OpCodes.Ldarg_0); ilB.Emit(OpCodes.Ldfld, fColourCounts);    ilB.Emit(OpCodes.Brfalse, bRet);
+            ilB.Emit(OpCodes.Ldarg_0); ilB.Emit(OpCodes.Ldfld, fMainGridValues);  ilB.Emit(OpCodes.Brfalse, bRet);
+            ilB.Emit(OpCodes.Ldarg_0); ilB.Emit(OpCodes.Ldfld, fSavedGridValues); ilB.Emit(OpCodes.Brfalse, bRet);
+
+            // int target = this.selectedColourID;
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fSelectedColourID);
+            ilB.Emit(OpCodes.Stloc_1);
+            ilB.Emit(OpCodes.Ldloc_1);
+            ilB.Emit(OpCodes.Ldc_I4_0);
+            ilB.Emit(OpCodes.Ble, bRet);
+            ilB.Emit(OpCodes.Ldloc_1);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fColourCounts);
+            ilB.Emit(OpCodes.Ldlen);
+            ilB.Emit(OpCodes.Conv_I4);
+            ilB.Emit(OpCodes.Bgt, bRet);
+
+            // Ensure gif
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fGif);
+            ilB.Emit(OpCodes.Ldnull);
+            ilB.Emit(OpCodes.Call, objOpEq);
+            ilB.Emit(OpCodes.Brfalse, bGifOk);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Call, refFindGif);
+            ilB.Emit(OpCodes.Stfld, fGif);
+
+            // for (dy = -r; dy <= r; dy++)
+            ilB.Append(bGifOk);
+            ilB.Emit(OpCodes.Neg);
+            ilB.Emit(OpCodes.Stloc_2);
+            ilB.Emit(OpCodes.Br, bDyCheck);
+
+            // ny = cy + dy; if (ny < 0 || ny >= yMax) continue;
+            ilB.Append(bDyBody);
+            ilB.Emit(OpCodes.Ldloc_2);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stloc_3);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Ldc_I4_0);
+            ilB.Emit(OpCodes.Blt, bDyInc);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fYMax);
+            ilB.Emit(OpCodes.Bge, bDyInc);
+
+            // for (dx = -r; dx <= r; dx++)
+            ilB.Emit(OpCodes.Ldloc_0);
+            ilB.Emit(OpCodes.Neg);
+            ilB.Emit(OpCodes.Stloc_S, bDx);
+            ilB.Emit(OpCodes.Br, bDxCheck);
+
+            // if (dx == 0 && dy == 0) continue;
+            ilB.Append(bDxBody);
+            ilB.Emit(OpCodes.Brtrue, bDxNot0);
+            ilB.Emit(OpCodes.Ldloc_2);
+            ilB.Emit(OpCodes.Brfalse, bDxInc);
+
+            // nx = cx + dx; if (nx < 0 || nx >= xMax) continue;
+            ilB.Append(bDxNot0);
+            ilB.Emit(OpCodes.Ldloc_S, bDx);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldc_I4_0);
+            ilB.Emit(OpCodes.Blt, bDxInc);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fXMax);
+            ilB.Emit(OpCodes.Bge, bDxInc);
+
+            // mv = mainGridValues[nx, ny]; if (mv != target || savedGridValues[nx, ny] == mv) continue;
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fMainGridValues);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Call, refInt2DGet);
+            ilB.Emit(OpCodes.Stloc_S, bMv);
+
+            ilB.Emit(OpCodes.Ldloc_S, bMv);
+            ilB.Emit(OpCodes.Ldloc_1);
+            ilB.Emit(OpCodes.Bne_Un, bDxInc);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Call, refInt2DGet);
+            ilB.Emit(OpCodes.Ldloc_S, bMv);
+            ilB.Emit(OpCodes.Beq, bDxInc);
+
+            // Color cell (nx, ny) natively
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fPixelsColored);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stfld, fPixelsColored);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fTotalCompleteCnt);
+            ilB.Emit(OpCodes.Ldc_R4, 1f);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stfld, fTotalCompleteCnt);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Ldloc_S, bMv);
+            ilB.Emit(OpCodes.Call, refInt2DSet);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Call, mSetSingleCell);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fGif);
+            ilB.Emit(OpCodes.Ldnull);
+            ilB.Emit(OpCodes.Call, objOpNeq);
+            ilB.Emit(OpCodes.Brfalse, bSkipGif);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fGif);
+            ilB.Emit(OpCodes.Ldloc_S, bNx);
+            ilB.Emit(OpCodes.Ldloc_3);
+            ilB.Emit(OpCodes.Newobj, refVec2IntCtor);
+            ilB.Emit(OpCodes.Callvirt, refGifAddPos);
+
+            ilB.Append(bSkipGif);
+            ilB.Emit(OpCodes.Ldfld, fCrossLevel);
+            ilB.Emit(OpCodes.Dup);
+            ilB.Emit(OpCodes.Ldfld, refCrossPixelCount);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Conv_I8);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stfld, refCrossPixelCount);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldfld, fColourCounts);
+            ilB.Emit(OpCodes.Ldloc_S, bMv);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Sub);
+            ilB.Emit(OpCodes.Ldelema, mod.TypeSystem.Int32);
+            ilB.Emit(OpCodes.Dup);
+            ilB.Emit(OpCodes.Ldind_I4);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Sub);
+            ilB.Emit(OpCodes.Stind_I4);
+
+            ilB.Emit(OpCodes.Ldarg_0);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Stfld, fEditedThisFrame);
+
+            ilB.Append(bDxInc);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stloc_S, bDx);
+
+            ilB.Append(bDxCheck);
+            ilB.Emit(OpCodes.Ldloc_0);
+            ilB.Emit(OpCodes.Ble, bDxBody);
+
+            ilB.Append(bDyInc);
+            ilB.Emit(OpCodes.Ldc_I4_1);
+            ilB.Emit(OpCodes.Add);
+            ilB.Emit(OpCodes.Stloc_2);
+
+            ilB.Append(bDyCheck);
+            ilB.Emit(OpCodes.Ldloc_0);
+            ilB.Emit(OpCodes.Ble, bDyBody);
+
+            ilB.Append(bRet);
+
+            // Inietta la chiamata this.PB_ApplyBrush(V_1.x, V_1.y) in CastRay subito dopo il bounds check su yMax
+            if (!alreadyHadBrushMethod)
+            {
+                ConvertShortBranchesToFull(mCastRay.Body);
+                MethodReference refVec3IntGetX = (MethodReference)mCastRay.Body.Instructions
+                    .First(i => i.Operand is MethodReference mr && mr.DeclaringType.Name == "Vector3Int" && mr.Name == "get_x").Operand;
+                MethodReference refVec3IntGetY = (MethodReference)mCastRay.Body.Instructions
+                    .First(i => i.Operand is MethodReference mr && mr.DeclaringType.Name == "Vector3Int" && mr.Name == "get_y").Operand;
+
+                Instruction yMaxLd = mCastRay.Body.Instructions
+                    .First(i => i.OpCode == OpCodes.Ldfld && i.Operand is FieldReference fr && fr.Name == "yMax");
+                Instruction anchor = yMaxLd.Next.Next; // Prima istruzione dopo bge IL_04fc
+
+                VariableDefinition vCell = mCastRay.Body.Variables[1];
+                ILProcessor ilCast = mCastRay.Body.GetILProcessor();
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Ldarg_0));
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Ldloca_S, vCell));
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Call, refVec3IntGetX));
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Ldloca_S, vCell));
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Call, refVec3IntGetY));
+                ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Call, mBrush));
             }
 
             asm.Write(tempPath);

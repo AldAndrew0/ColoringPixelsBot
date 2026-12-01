@@ -74,6 +74,7 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.ViewClosing                  += OnViewClosing;
         _view.ToggleNoErrorsRequested      += OnToggleNoErrors;
         _view.ToggleHighlighterRequested   += OnToggleHighlighter;
+        _view.BrushRadiusChanged           += OnBrushRadiusChanged;
         _view.CompleteActiveColorRequested += OnCompleteActiveColor;
         _view.AutoCalibrateRequested       += () => RunAutoCalibrate(hideWindow: true);
         _view.ResetCalibrationRequested    += OnResetCalibration;
@@ -89,6 +90,7 @@ internal sealed class ModMenuPresenter : IDisposable
     {
         _view.LoadSettings(_settings);
         _view.SetModStates(_modStates);
+        _view.SetBrushRadius(_modService.GetBrushRadius());
         UpdateFooterText();
         RefreshLiveTelemetry(requestFresh: false);
 
@@ -203,6 +205,16 @@ internal sealed class ModMenuPresenter : IDisposable
     {
         _modStates = _modStates with { HighlighterEnabled = !_modStates.HighlighterEnabled };
         ApplyInGameMods();
+    }
+
+    private void OnBrushRadiusChanged(int radius)
+    {
+        if (_modService.SetBrushRadius(radius, out string msg))
+            _sound.PlayClick();
+        else
+            _sound.PlayStop();
+
+        _view.SetFooterText(msg);
     }
 
     private void ApplyInGameMods()

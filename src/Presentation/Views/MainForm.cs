@@ -35,6 +35,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     private ModToggleRow _rowModNoErrors    = null!;
     private ModToggleRow _rowModHighlighter = null!;
+    private DarkDropdown _ddBrushSize       = null!;
     private DarkDropdown _ddEngineMode      = null!;
     private DarkDropdown _ddSpeed           = null!;
     private ModButton _btnCompleteColor     = null!;
@@ -62,6 +63,7 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? ViewClosing;
     public event Action? ToggleNoErrorsRequested;
     public event Action? ToggleHighlighterRequested;
+    public event Action<int>? BrushRadiusChanged;
     public event Action? CompleteActiveColorRequested;
     public event Action? AutoCalibrateRequested;
     public event Action? ResetCalibrationRequested;
@@ -90,7 +92,7 @@ internal sealed class MainForm : Form, IModMenuView
         KeyPreview = true;
         Opacity = 0.94;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 476);
+        ClientSize = new Size(276, 512);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular);
@@ -245,7 +247,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 3. Vista 1: Mod Menu
         _viewBot.Location = new Point(16, 83);
-        _viewBot.Size = new Size(244, 352);
+        _viewBot.Size = new Size(244, 388);
         _viewBot.BackColor = ModTheme.Base;
 
         var telemetryBar = new ModCardPanel
@@ -270,7 +272,7 @@ internal sealed class MainForm : Form, IModMenuView
         var modCard = new ModCardPanel
         {
             Location = new Point(0, 73),
-            Size = new Size(244, 74)
+            Size = new Size(244, 110)
         };
 
         _rowModNoErrors = new ModToggleRow("No-Errori")
@@ -286,18 +288,41 @@ internal sealed class MainForm : Form, IModMenuView
         {
             Location = new Point(2, 37),
             Size = new Size(240, 35),
-            ShowBottomDivider = false
+            ShowBottomDivider = true
         };
         _rowModHighlighter.Click += (_, _) => ToggleHighlighterRequested?.Invoke();
         modCard.Controls.Add(_rowModHighlighter);
 
+        var lblBrush = new Label
+        {
+            Text = "Pennello",
+            Font = new Font("Segoe UI", 8.75f),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(12, 81),
+            Size = new Size(92, 18)
+        };
+        modCard.Controls.Add(lblBrush);
+
+        _ddBrushSize = new DarkDropdown(new[] { "1×1", "3×3", "5×5" }, "1×1")
+        {
+            Location = new Point(156, 77),
+            Size = new Size(76, 25)
+        };
+        _ddBrushSize.SelectionChanged += val =>
+        {
+            int r = val switch { "3×3" => 1, "5×5" => 2, _ => 0 };
+            BrushRadiusChanged?.Invoke(r);
+        };
+        modCard.Controls.Add(_ddBrushSize);
+
         _viewBot.Controls.Add(modCard);
 
-        _viewBot.Controls.Add(CreateSectionHeader("BOT", new Point(2, 157)));
+        _viewBot.Controls.Add(CreateSectionHeader("BOT", new Point(2, 193)));
 
         var botCard = new ModCardPanel
         {
-            Location = new Point(0, 174),
+            Location = new Point(0, 210),
             Size = new Size(244, 130)
         };
         botCard.Paint += (_, e) =>
@@ -390,7 +415,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         _btnStart = new ModButton("▶   AVVIA", primary: true)
         {
-            Location = new Point(0, 314),
+            Location = new Point(0, 350),
             Size = new Size(244, 38),
             CornerRadius = 8f
         };
@@ -401,7 +426,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 4. Vista 2: Tasti
         _viewKeys.Location = new Point(16, 83);
-        _viewKeys.Size = new Size(244, 352);
+        _viewKeys.Size = new Size(244, 388);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
@@ -437,7 +462,7 @@ internal sealed class MainForm : Form, IModMenuView
         Controls.Add(_viewKeys);
 
         // 5. Footer
-        _progressBar.Location = new Point(16, 444);
+        _progressBar.Location = new Point(16, 480);
         _progressBar.Size = new Size(244, 4);
         Controls.Add(_progressBar);
 
@@ -445,7 +470,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 452);
+        _lblProgress.Location = new Point(16, 488);
         _lblProgress.Size = new Size(244, 16);
         Controls.Add(_lblProgress);
     }
@@ -599,6 +624,11 @@ internal sealed class MainForm : Form, IModMenuView
     {
         _rowModNoErrors.Checked = states.NoErrorsEnabled;
         _rowModHighlighter.Checked = states.HighlighterEnabled;
+    }
+
+    public void SetBrushRadius(int radius)
+    {
+        _ddBrushSize.SelectedItem = radius switch { 1 => "3×3", 2 => "5×5", _ => "1×1" };
     }
 
     public void SetTelemetry(string grid, string colors, string pixel)

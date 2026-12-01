@@ -16,6 +16,39 @@ internal sealed class GameStateIpcBridge
     public const string FlagFileSyncReq     = "pb_sync_req.flag";
     public const string StateFileName       = "pb_state.txt";
     public const string EngineCmdFileName   = "pb_engine.cmd";
+    public const string BrushCfgFileName    = "pb_brush.cfg";
+
+    public int ReadBrushRadius(string? managedDir)
+    {
+        if (string.IsNullOrEmpty(managedDir))
+            return 0;
+
+        string path = Path.Combine(managedDir, BrushCfgFileName);
+        if (!File.Exists(path))
+            return 0;
+
+        try
+        {
+            if (int.TryParse(File.ReadAllText(path).Trim(), out int r))
+                return Math.Clamp(r, 0, 2);
+        }
+        catch { }
+        return 0;
+    }
+
+    public void WriteBrushRadius(string managedDir, int radius)
+    {
+        int clamped = Math.Clamp(radius, 0, 2);
+        string path = Path.Combine(managedDir, BrushCfgFileName);
+        if (clamped <= 0)
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        else
+        {
+            File.WriteAllText(path, clamped.ToString());
+        }
+    }
 
     public void WriteEngineCommand(string managedDir, int pixelsPerFrame, bool activeColorOnly)
     {

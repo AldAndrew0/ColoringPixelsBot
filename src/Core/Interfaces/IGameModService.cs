@@ -14,4 +14,7 @@ internal interface IGameModService
     bool StartInEngine(int pixelsPerFrame, bool activeColorOnly, out string statusMessage);
     void StopInEngine();
     bool IsInEngineCommandActive();
+
+    int GetBrushRadius();
+    bool SetBrushRadius(int radius, out string statusMessage);
 }

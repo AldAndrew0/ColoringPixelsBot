@@ -8,6 +8,13 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.1] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.1.md)
+
+### Added
+- **Pennello Largo Live `1×1 / 3×3 / 5×5` (`Hook v4.1` in `AssemblyIlPatcher.cs`, `GameStateIpcBridge.cs`, `GameModService.cs`, `MainForm.cs`)**: iniettato `ClickTest::PB_ApplyBrush(int, int)` in `CastRay` con sincronizzazione live via `pb_brush.cfg` per colorare manualmente intere aree `3×3` o `5×5` con zero errori e pieno supporto GIF/salvataggio.
+
+---
+
 ## [26.5.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.0.md)
 
 ### Added
