@@ -1,164 +1,37 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing;
+﻿using System;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace PixelBot;
-
-internal readonly record struct GridCellCoord(int X, int Y);
+namespace PixelBot.Infrastructure.Modding;
 
 /// <summary>
-/// Stato live esportato direttamente dalla camera e dalla tilemap di Unity (ClickTest).
-/// Contiene le dimensioni esatte della griglia, i colori rimanenti, il colore attualmente selezionato,
-/// la dimensione esatta del singolo pixel quadrato sullo schermo e l'elenco preciso di tutte le celle
-/// non ancora colorate del colore selezionato (zero onde a vuoto!).
+/// Patcher IL basato su Mono.Cecil (Hook v3.1 su ClickTest — stack IL verificato).
 /// </summary>
-internal sealed class LiveGameState
+internal sealed class AssemblyIlPatcher
 {
-    public int Cols { get; init; }
-    public int Rows { get; init; }
-    public int TotalColors { get; init; }
-    public int RemainingColors { get; init; }
-    public int SelectedColorId { get; init; }
-    public int UnityScreenW { get; init; }
-    public int UnityScreenH { get; init; }
-    public double Cell0UnityX { get; init; }
-    public double Cell0UnityY { get; init; }
-    public double CellEndUnityX { get; init; }
-    public double CellEndUnityY { get; init; }
-    public List<GridCellCoord> TargetCells { get; init; } = new();
+    private const string FieldNoErrors      = "PB_NoErrors";
+    private const string FieldHighlighter   = "PB_Highlighter";
+    private const string FieldTick          = "PB_Tick";
+    private const string FieldLastStateHash = "PB_LastStateHash";
+    private const string FieldHookV31       = "PB_HookV31";
+    private const string MethodSyncFlags    = "PB_SyncFlags";
+    private const string MethodExportState  = "PB_ExportFullState";
 
-    public double GetPixelSquareWidth(Rectangle clientRect)
+    private const string FlagFileNoErrors    = GameStateIpcBridge.FlagFileNoErrors;
+    private const string FlagFileHighlighter = GameStateIpcBridge.FlagFileHighlighter;
+    private const string FlagFileSyncReq     = GameStateIpcBridge.FlagFileSyncReq;
+    private const string StateFileName       = GameStateIpcBridge.StateFileName;
+
+    private readonly SteamGameLocator _locator;
+
+    public AssemblyIlPatcher(SteamGameLocator locator)
     {
-        if (Cols <= 1 || UnityScreenW <= 0) return 0;
-        double dxUnity = Math.Abs(CellEndUnityX - Cell0UnityX) / (Cols - 1);
-        return dxUnity * ((double)clientRect.Width / UnityScreenW);
+        _locator = locator;
     }
 
-    public double GetPixelSquareHeight(Rectangle clientRect)
-    {
-        if (Rows <= 1 || UnityScreenH <= 0) return 0;
-        double dyUnity = Math.Abs(CellEndUnityY - Cell0UnityY) / (Rows - 1);
-        return dyUnity * ((double)clientRect.Height / UnityScreenH);
-    }
-
-    /// <summary>
-    /// Calcola le coordinate schermo Windows ESATTE al sub-pixel del centro della cella quadrata (gridX, gridY),
-    /// invertendo esattamente ClickTest::CastRay (indipendente da DPI, zoom, pan o forma del disegno).
-    /// </summary>
-    public Point GetExactScreenPoint(int gridX, int gridY, Rectangle clientRect, double subOffsetX = 0.0, double subOffsetY = 0.0)
-    {
-        double stepUx = (Cols > 1) ? (CellEndUnityX - Cell0UnityX) / (Cols - 1) : 0.0;
-        double stepUy = (Rows > 1) ? (CellEndUnityY - Cell0UnityY) / (Rows - 1) : 0.0;
-
-        double ux = Cell0UnityX + (gridX + subOffsetX) * stepUx;
-        double uy = Cell0UnityY + (gridY + subOffsetY) * stepUy;
-
-        double scaleX = (double)clientRect.Width  / Math.Max(1, UnityScreenW);
-        double scaleY = (double)clientRect.Height / Math.Max(1, UnityScreenH);
-
-        int winX = clientRect.Left + (int)Math.Round(ux * scaleX);
-        int winY = clientRect.Top  + (int)Math.Round((UnityScreenH - uy) * scaleY);
-        return new Point(winX, winY);
-    }
-}
-
-/// <summary>
-/// Patcher IL integrato basato su Mono.Cecil (senza dnSpy e senza mai chiudere forzatamente il gioco).
-/// Hook v3 in ClickTest:
-/// 1. Auto-Cancellazione Errori (toggle live via pb_noerrors.flag).
-/// 2. Evidenziatore Dinamico (toggle live via pb_highlight.flag).
-/// 3. Telemetria Live & Targeting Esatto (esporta pb_state.txt con dimensioni griglia, colori,
-///    coordinate esatte WorldToScreenPoint della camera Unity e lista esatta celle del colore selezionato).
-/// </summary>
-internal static class GameModPatcher
-{
-    private const string FieldNoErrors        = "PB_NoErrors";
-    private const string FieldHighlighter     = "PB_Highlighter";
-    private const string FieldTick            = "PB_Tick";
-    private const string FieldLastStateHash   = "PB_LastStateHash";
-    private const string FieldHookV31         = "PB_HookV31";
-    private const string MethodSyncFlags      = "PB_SyncFlags";
-    private const string MethodExportState    = "PB_ExportFullState";
-
-    private const string FlagFileNoErrors     = "pb_noerrors.flag";
-    private const string FlagFileHighlighter  = "pb_highlight.flag";
-    private const string FlagFileSyncReq      = "pb_sync_req.flag";
-    private const string StateFileName        = "pb_state.txt";
-
-    public static bool IsGameRunning()
-    {
-        return Process.GetProcessesByName("ColoringPixels").Length > 0;
-    }
-
-    public static string? FindManagedDirectory()
-    {
-        foreach (var proc in Process.GetProcessesByName("ColoringPixels"))
-        {
-            try
-            {
-                string? exePath = proc.MainModule?.FileName;
-                if (!string.IsNullOrEmpty(exePath))
-                {
-                    string? gameDir = Path.GetDirectoryName(exePath);
-                    if (!string.IsNullOrEmpty(gameDir))
-                    {
-                        string candidate = Path.Combine(gameDir, "ColoringPixels_Data", "Managed");
-                        if (File.Exists(Path.Combine(candidate, "Assembly-CSharp.dll")))
-                            return candidate;
-                    }
-                }
-            }
-            catch { }
-        }
-
-        string[] commonPaths =
-        {
-            @"C:\Program Files (x86)\Steam\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"C:\Program Files\Steam\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"D:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"E:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"F:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed"
-        };
-
-        foreach (string p in commonPaths)
-        {
-            if (File.Exists(Path.Combine(p, "Assembly-CSharp.dll")))
-                return p;
-        }
-
-        string vdfPath = @"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf";
-        if (File.Exists(vdfPath))
-        {
-            try
-            {
-                foreach (string line in File.ReadAllLines(vdfPath))
-                {
-                    if (line.Contains("\"path\"", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string[] parts = line.Split('"');
-                        if (parts.Length >= 4)
-                        {
-                            string libPath = parts[3].Replace(@"\\", @"\");
-                            string candidate = Path.Combine(libPath, "steamapps", "common", "Coloring Pixels", "ColoringPixels_Data", "Managed");
-                            if (File.Exists(Path.Combine(candidate, "Assembly-CSharp.dll")))
-                                return candidate;
-                        }
-                    }
-                }
-            }
-            catch { }
-        }
-
-        return null;
-    }
-
-    public static bool IsHookV1Installed(string managedDir)
+    public bool IsHookV1Installed(string managedDir)
     {
         string dllPath = Path.Combine(managedDir, "Assembly-CSharp.dll");
         if (!File.Exists(dllPath))
@@ -181,7 +54,7 @@ internal static class GameModPatcher
         }
     }
 
-    public static bool IsHookV3Installed(string managedDir)
+    public bool IsHookV3Installed(string managedDir)
     {
         string dllPath = Path.Combine(managedDir, "Assembly-CSharp.dll");
         if (!File.Exists(dllPath))
@@ -205,230 +78,13 @@ internal static class GameModPatcher
             return false;
         }
     }
-
-    public static void GetCurrentModStates(string? managedDir, out bool noErrorsEnabled, out bool highlighterEnabled)
-    {
-        noErrorsEnabled = false;
-        highlighterEnabled = false;
-        if (string.IsNullOrEmpty(managedDir))
-            return;
-
-        noErrorsEnabled    = File.Exists(Path.Combine(managedDir, FlagFileNoErrors));
-        highlighterEnabled = File.Exists(Path.Combine(managedDir, FlagFileHighlighter));
-    }
-
-    /// <summary>
-    /// Richiede a Unity un export istantaneo di pb_state.txt (attende al max timeoutMs che Unity processi la richiesta).
-    /// </summary>
-    public static bool RequestAndReadLiveState(out LiveGameState? state, int timeoutMs = 180)
-    {
-        state = null;
-        string? managedDir = FindManagedDirectory();
-        if (string.IsNullOrEmpty(managedDir))
-            return false;
-
-        string reqPath = Path.Combine(managedDir, FlagFileSyncReq);
-        try
-        {
-            File.WriteAllText(reqPath, "1");
-            int waited = 0;
-            while (waited < timeoutMs && File.Exists(reqPath))
-            {
-                Thread.Sleep(8);
-                waited += 8;
-            }
-        }
-        catch { }
-
-        return TryReadLiveGameState(out state);
-    }
-
-    public static bool TryReadLiveGameState(out LiveGameState? state)
-    {
-        state = null;
-        string? managedDir = FindManagedDirectory();
-        if (string.IsNullOrEmpty(managedDir))
-            return false;
-
-        string path = Path.Combine(managedDir, StateFileName);
-        if (!File.Exists(path))
-            return false;
-
-        try
-        {
-            string raw = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(raw))
-                return false;
-
-            int nl = raw.IndexOf('\n');
-            string header = nl >= 0 ? raw.Substring(0, nl).Trim() : raw.Trim();
-            string body   = nl >= 0 ? raw.Substring(nl + 1).Trim() : string.Empty;
-
-            string[] p = header.Split(',');
-            if (p.Length < 11)
-                return false;
-
-            if (!int.TryParse(p[0], out int cols) ||
-                !int.TryParse(p[1], out int rows) ||
-                !int.TryParse(p[2], out int totalColors) ||
-                !int.TryParse(p[3], out int remColors) ||
-                !int.TryParse(p[4], out int selectedId) ||
-                !int.TryParse(p[5], out int scrW) ||
-                !int.TryParse(p[6], out int scrH) ||
-                !int.TryParse(p[7], out int s0x100) ||
-                !int.TryParse(p[8], out int s0y100) ||
-                !int.TryParse(p[9], out int s1x100) ||
-                !int.TryParse(p[10], out int s1y100))
-            {
-                return false;
-            }
-
-            if (cols < 2 || rows < 2 || totalColors < 1 || scrW < 100 || scrH < 100)
-                return false;
-
-            var targets = new List<GridCellCoord>(256);
-            if (!string.IsNullOrEmpty(body))
-            {
-                int pos = 0;
-                int len = body.Length;
-                while (pos < len)
-                {
-                    int semi = body.IndexOf(';', pos);
-                    if (semi < 0) semi = len;
-                    if (semi > pos)
-                    {
-                        int colon = body.IndexOf(':', pos, semi - pos);
-                        if (colon > pos && colon < semi - 1)
-                        {
-                            if (int.TryParse(body.AsSpan(pos, colon - pos), out int gx) &&
-                                int.TryParse(body.AsSpan(colon + 1, semi - colon - 1), out int gy))
-                            {
-                                targets.Add(new GridCellCoord(gx, gy));
-                            }
-                        }
-                    }
-                    pos = semi + 1;
-                }
-            }
-
-            state = new LiveGameState
-            {
-                Cols            = cols,
-                Rows            = rows,
-                TotalColors     = totalColors,
-                RemainingColors = remColors,
-                SelectedColorId = selectedId,
-                UnityScreenW    = scrW,
-                UnityScreenH    = scrH,
-                Cell0UnityX     = s0x100 / 100.0,
-                Cell0UnityY     = s0y100 / 100.0,
-                CellEndUnityX   = s1x100 / 100.0,
-                CellEndUnityY   = s1y100 / 100.0,
-                TargetCells     = targets
-            };
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    public static bool EnsureHookPreinstalledSilently(out string status)
-    {
-        status = string.Empty;
-        string? managedDir = FindManagedDirectory();
-        if (string.IsNullOrEmpty(managedDir))
-            return false;
-
-        if (IsHookV3Installed(managedDir))
-            return true;
-
-        if (IsGameRunning())
-        {
-            status = "⏳ Hook v3 in attesa: si aggiorna appena chiudi il gioco";
-            return false;
-        }
-
-        if (InstallOrUpgradeIlHook(managedDir, out string err))
-        {
-            status = "✅ Mod Menu & Sniper Pixel-Perfect pronti!";
-            return true;
-        }
-
-        status = "⚠️ Errore pre-patch: " + err;
-        return false;
-    }
-
-    public static bool SetModStates(bool enableNoErrors, bool enableHighlighter, out string statusMessage)
-    {
-        statusMessage = string.Empty;
-
-        string? managedDir = FindManagedDirectory();
-        if (string.IsNullOrEmpty(managedDir))
-        {
-            statusMessage = "❌ Cartella di Coloring Pixels non trovata!";
-            return false;
-        }
-
-        try
-        {
-            string noErrPath = Path.Combine(managedDir, FlagFileNoErrors);
-            string highPath  = Path.Combine(managedDir, FlagFileHighlighter);
-
-            if (enableNoErrors)
-                File.WriteAllText(noErrPath, "1");
-            else if (File.Exists(noErrPath))
-                File.Delete(noErrPath);
-
-            if (enableHighlighter)
-                File.WriteAllText(highPath, "1");
-            else if (File.Exists(highPath))
-                File.Delete(highPath);
-
-            if (IsHookV3Installed(managedDir))
-            {
-                statusMessage = "✅ Mod aggiornata live nel gioco!";
-                return true;
-            }
-
-            if (IsHookV1Installed(managedDir))
-            {
-                if (!IsGameRunning())
-                    InstallOrUpgradeIlHook(managedDir, out _);
-                statusMessage = "✅ Mod aggiornata live nel gioco!";
-                return true;
-            }
-
-            if (IsGameRunning())
-            {
-                statusMessage = "⏳ Salvato! Chiudi e riapri il gioco 1 volta per attivare";
-                return true;
-            }
-
-            if (!InstallOrUpgradeIlHook(managedDir, out string patchErr))
-            {
-                statusMessage = "❌ Errore patch DLL: " + patchErr;
-                return false;
-            }
-
-            statusMessage = "✅ Mod installata! Avvia il gioco (poi sempre live)";
-            return true;
-        }
-        catch (Exception ex)
-        {
-            statusMessage = "❌ Errore Mod: " + ex.Message;
-            return false;
-        }
-    }
-
-    internal static bool InstallOrUpgradeIlHook(string managedDir, out string errorMsg, bool checkGameRunning = true)
+    public bool InstallOrUpgradeIlHook(string managedDir, out string errorMsg, bool checkGameRunning = true)
     {
         errorMsg = string.Empty;
 
-        if (checkGameRunning && IsGameRunning())
+        if (checkGameRunning && _locator.IsGameRunning())
         {
-            errorMsg = "Il gioco è attualmente aperto.";
+            errorMsg = "Il gioco Ã¨ attualmente aperto.";
             return false;
         }
 
@@ -550,7 +206,7 @@ internal static class GameModPatcher
             FieldDefinition fldTick;
             MethodDefinition mSync;
 
-            // ── A. INSTALLA HOOK BASE V1 (se non già presente) ──────────────────
+            // â”€â”€ A. INSTALLA HOOK BASE V1 (se non giÃ  presente) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if (!hasV1)
             {
                 MethodReference refColorCtor3 = (MethodReference)mSetSingleCell.Body.Instructions
@@ -968,8 +624,8 @@ internal static class GameModPatcher
                 mSync   = clickTest.Methods.First(m => m.Name == MethodSyncFlags);
             }
 
-            // ── B. INSTALLA / RIPARA HOOK V3.1: PB_ExportFullState(bool force) ──
-            // Se esiste già una versione precedente di PB_ExportFullState (es. v3.0), ne riscriviamo
+            // â”€â”€ B. INSTALLA / RIPARA HOOK V3.1: PB_ExportFullState(bool force) â”€â”€
+            // Se esiste giÃ  una versione precedente di PB_ExportFullState (es. v3.0), ne riscriviamo
             // il corpo in-place senza duplicare campi, metodi o hook nei chiamanti!
             bool alreadyHadStateMethod = clickTest.Methods.Any(m => m.Name == MethodExportState);
             FieldDefinition fldLastStateHash = clickTest.Fields.FirstOrDefault(f => f.Name == FieldLastStateHash)
@@ -1365,7 +1021,7 @@ internal static class GameModPatcher
 
             il.Append(lblRet);
 
-            // Aggiungi le chiamate in PB_SyncFlags, Update e Setup solo se non erano già state iniettate da v3.0
+            // Aggiungi le chiamate in PB_SyncFlags, Update e Setup solo se non erano giÃ  state iniettate da v3.0
             if (!alreadyHadStateMethod)
             {
                 ConvertShortBranchesToFull(mSync.Body);

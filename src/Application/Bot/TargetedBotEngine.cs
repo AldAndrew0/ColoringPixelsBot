@@ -1,14 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
+using PixelBot.Core.Interfaces;
+using PixelBot.Core.Models;
 
-namespace PixelBot;
+namespace PixelBot.Application.Bot;
 
-internal sealed class BotEngine
+/// <summary>
+/// Motore di colorazione mirata (Sniper Mode):
+/// colora solo le celle non ancora colorate del numero attualmente selezionato,
+/// raggruppandole in micro-segmenti orizzontali contigui e cliccando al centro esatto di ogni pixel quadrato.
+/// </summary>
+internal sealed class TargetedBotEngine : IBotEngine
 {
+    private readonly IInputService _input;
+    private readonly IGameModService _modService;
+
     private volatile bool _isRunning;
     private Thread? _workerThread;
 
@@ -17,23 +26,22 @@ internal sealed class BotEngine
     public event Action<int, int, string>? ProgressChanged;
     public event Action<string, bool>? Finished;
 
+    public TargetedBotEngine(IInputService input, IGameModService modService)
+    {
+        _input = input;
+        _modService = modService;
+    }
+
     public void Stop()
     {
         if (!_isRunning)
             return;
 
         _isRunning = false;
-        NativeMethods.MouseLeftUp();
+        _input.MouseLeftUp();
     }
 
-    /// <summary>
-    /// Avvia la colorazione mirata (Sniper Mode): legge direttamente dalla camera e dalla griglia di Unity
-    /// SOLO le celle del colore attualmente selezionato (le stesse evidenziate dall'Evidenziatore),
-    /// cliccando esattamente al centro di ogni pixel quadrato senza fare nessuna onda a vuoto.
-    /// </summary>
-    public void StartTargeted(
-        IntPtr gameHwnd,
-        string speedPreset)
+    public void StartTargeted(IntPtr gameHwnd, string speedPreset)
     {
         if (_isRunning)
         {
@@ -57,7 +65,7 @@ internal sealed class BotEngine
         out long singleClickMicros,
         out long jumpGapMicros)
     {
-        switch (AppConfig.NormalizeSpeed(speedPreset))
+        switch (AppSettings.NormalizeSpeed(speedPreset))
         {
             case "0.50x":
                 dragStepMicros    = 2200;
@@ -95,7 +103,7 @@ internal sealed class BotEngine
                 singleClickMicros = 3000;
                 jumpGapMicros     = 650;
                 break;
-            default: // "1.0x"
+            default:
                 dragStepMicros    = 1050;
                 edgeDwellMicros   = 5200;
                 singleClickMicros = 5800;
@@ -109,20 +117,24 @@ internal sealed class BotEngine
         if (!_isRunning)
             return false;
 
-        if (NativeMethods.IsKeyDown(Keys.Escape))
+        if (_input.IsKeyDown(Keys.Escape))
         {
             _isRunning = false;
-            NativeMethods.MouseLeftUp();
-            Finished?.Invoke("🛑 Stop di emergenza (ESC)", false);
+            _input.MouseLeftUp();
+            Finished?.Invoke("Stop di emergenza (ESC)", false);
             return false;
         }
 
-        if (gameHwnd != IntPtr.Zero && NativeMethods.GetForegroundWindow() != gameHwnd)
+        if (gameHwnd != IntPtr.Zero)
         {
-            _isRunning = false;
-            NativeMethods.MouseLeftUp();
-            Finished?.Invoke("⚠️ Pausa: finestra di gioco non più attiva", false);
-            return false;
+            IntPtr fg = _input.GetForegroundWindow();
+            if (fg != gameHwnd && !_input.IsColoringPixelsWindow(fg, gameHwnd))
+            {
+                _isRunning = false;
+                _input.MouseLeftUp();
+                Finished?.Invoke("Pausa: finestra di gioco non attiva", false);
+                return false;
+            }
         }
 
         return true;
@@ -130,23 +142,18 @@ internal sealed class BotEngine
 
     private readonly record struct RowRun(int Y, int XStart, int XEnd);
 
-    private static List<RowRun> BuildContiguousRuns(
-        LiveGameState state,
-        Rectangle clientRect,
-        out int skippedOffscreen)
+    private static List<RowRun> BuildContiguousRuns(LiveGameState state, Rectangle clientRect, out int skippedOffscreen)
     {
         skippedOffscreen = 0;
         var runs = new List<RowRun>();
         if (state.TargetCells.Count == 0)
             return runs;
 
-        // Area cliccabile sicura: esclude la barra della palette in basso (~14.5% dell'altezza client)
         int minWinX = clientRect.Left + 4;
         int maxWinX = clientRect.Right - 4;
         int minWinY = clientRect.Top + 4;
         int maxWinY = clientRect.Bottom - Math.Max(135, (int)Math.Round(clientRect.Height * 0.145));
 
-        // Raggruppa per riga Y (già ordinati dall'alto in basso e da sinistra a destra)
         var byRow = new SortedDictionary<int, List<int>>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
         foreach (var cell in state.TargetCells)
         {
@@ -201,8 +208,17 @@ internal sealed class BotEngine
         {
             if (gameHwnd != IntPtr.Zero)
             {
-                NativeMethods.SetForegroundWindow(gameHwnd);
-                Thread.Sleep(60);
+                // Assicura che Coloring Pixels abbia realmente ricevuto il focus prima del primo check
+                for (int i = 0; i < 12 && _isRunning; i++)
+                {
+                    IntPtr fg = _input.GetForegroundWindow();
+                    if (fg == gameHwnd || _input.IsColoringPixelsWindow(fg, gameHwnd))
+                        break;
+
+                    _input.ActivateWindow(gameHwnd);
+                    Thread.Sleep(40);
+                }
+                Thread.Sleep(50);
             }
 
             int lastColorId = -1;
@@ -213,29 +229,33 @@ internal sealed class BotEngine
                 if (!CheckSafetyAndKeys(gameHwnd))
                     return;
 
-                if (!NativeMethods.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
+                if (!_input.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
                 {
-                    Finished?.Invoke("⚠️ Finestra Coloring Pixels minimizzata", false);
+                    Finished?.Invoke("Finestra Coloring Pixels minimizzata", false);
                     return;
                 }
 
-                // Richiede a Unity lo snapshot live esatto (camera + celle non colorate del colore selezionato)
-                if (!GameModPatcher.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 220) || state == null)
+                if (!_modService.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 260) || state == null)
                 {
-                    Finished?.Invoke("⚠️ Nessun livello aperto rilevato dal gioco", false);
-                    return;
+                    // Un singolo retry breve se Unity era impegnato in un autosave
+                    Thread.Sleep(60);
+                    if (!_modService.RequestAndReadLiveState(out state, timeoutMs: 260) || state == null)
+                    {
+                        Finished?.Invoke("Nessun livello aperto nel gioco", false);
+                        return;
+                    }
                 }
 
                 if (state.RemainingColors <= 0)
                 {
                     _isRunning = false;
-                    Finished?.Invoke("✅ Disegno completato al 100%!", true);
+                    Finished?.Invoke("Completato al 100%", true);
                     return;
                 }
 
                 if (state.SelectedColorId <= 0)
                 {
-                    Finished?.Invoke("⚠️ Seleziona un colore nella tavolozza e riavvia", false);
+                    Finished?.Invoke("Seleziona un colore nella tavolozza", false);
                     return;
                 }
 
@@ -247,7 +267,7 @@ internal sealed class BotEngine
                     sameColorRetries++;
                     if (sameColorRetries > 5)
                     {
-                        Finished?.Invoke("⚠️ Alcuni pixel sono fuori schermo (fai zoom out)", false);
+                        Finished?.Invoke("Pixel fuori schermo (fai zoom out)", false);
                         return;
                     }
                 }
@@ -262,26 +282,23 @@ internal sealed class BotEngine
                 {
                     if (skippedOffscreen > 0)
                     {
-                        Finished?.Invoke("⚠️ Pixel del colore corrente fuori schermo (zoom out)", false);
+                        Finished?.Invoke("Pixel fuori schermo (fai zoom out)", false);
                         return;
                     }
 
-                    // Tutte le celle di questo colore sono già completate: attendi auto-switch del gioco
                     Thread.Sleep(55);
                     continue;
                 }
 
-                // Su eventuali retry per singoli pixel saltati, rallenta leggermente per garanzia al 100%
                 long curDragStep = dragStepMicros    + (sameColorRetries * 450);
                 long curEdge     = edgeDwellMicros   + (sameColorRetries * 2000);
                 long curClick    = singleClickMicros + (sameColorRetries * 2200);
 
                 string label = sameColorRetries == 0
-                    ? $"🎯 Colore #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}"
-                    : $"🔍 Rifinitura #{state.SelectedColorId} ({state.TargetCells.Count} px rimasti)";
+                    ? $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}"
+                    : $"Rifinitura #{state.SelectedColorId} ({state.TargetCells.Count} px)";
                 ProgressChanged?.Invoke(currentIdx, state.TotalColors, label);
 
-                // Percorre SOLO le righe che contengono celle del colore selezionato (alternando L->R / R->L per riga)
                 int prevY = int.MinValue;
                 int rowDir = 1;
                 int runIdx = 0;
@@ -296,11 +313,13 @@ internal sealed class BotEngine
                     while (rowEndIdx + 1 < runs.Count && runs[rowEndIdx + 1].Y == curY)
                         rowEndIdx++;
 
-                    if (prevY != int.MinValue)
-                        rowDir = -rowDir;
-                    prevY = curY;
+                    if (curY != prevY)
+                    {
+                        rowDir = (prevY == int.MinValue) ? 1 : -rowDir;
+                        prevY = curY;
+                    }
 
-                    if (rowDir == 1)
+                    if (rowDir > 0)
                     {
                         for (int k = runIdx; k <= rowEndIdx; k++)
                         {
@@ -320,13 +339,12 @@ internal sealed class BotEngine
                     runIdx = rowEndIdx + 1;
                 }
 
-                // Breve pausa di 25ms per permettere a Unity di processare l'ultimo click e scalare la palette
-                NativeMethods.WaitMicroseconds(25000);
+                _input.WaitMicroseconds(25000);
             }
         }
         finally
         {
-            NativeMethods.MouseLeftUp();
+            _input.MouseLeftUp();
             _isRunning = false;
         }
     }
@@ -347,28 +365,25 @@ internal sealed class BotEngine
 
         if (run.XStart == run.XEnd)
         {
-            // Singolo pixel quadrato isolato: clicca esattamente al centro morto del quadrato
             Point pt = state.GetExactScreenPoint(run.XStart, run.Y, clientRect);
-            NativeMethods.MoveCursorHardware(pt.X, pt.Y);
-            NativeMethods.WaitMicroseconds(450);
-            NativeMethods.MouseLeftDown();
-            NativeMethods.WaitMicroseconds(singleClickMicros);
-            NativeMethods.MouseLeftUp();
-            NativeMethods.WaitMicroseconds(jumpGapMicros);
+            _input.MoveCursorHardware(pt.X, pt.Y);
+            _input.WaitMicroseconds(450);
+            _input.MouseLeftDown();
+            _input.WaitMicroseconds(singleClickMicros);
+            _input.MouseLeftUp();
+            _input.WaitMicroseconds(jumpGapMicros);
             return true;
         }
 
-        // Segmento contiguo di pixel dello STESSO colore selezionato:
-        // trascina esattamente lungo il centro dei pixel quadrati da start a end e poi solleva il mouse
         int startX = leftToRight ? run.XStart : run.XEnd;
         int endX   = leftToRight ? run.XEnd   : run.XStart;
         int step   = leftToRight ? 1 : -1;
 
         Point pStart = state.GetExactScreenPoint(startX, run.Y, clientRect);
-        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-        NativeMethods.WaitMicroseconds(400);
-        NativeMethods.MouseLeftDown();
-        NativeMethods.WaitMicroseconds(edgeDwellMicros);
+        _input.MoveCursorHardware(pStart.X, pStart.Y);
+        _input.WaitMicroseconds(400);
+        _input.MouseLeftDown();
+        _input.WaitMicroseconds(edgeDwellMicros);
 
         try
         {
@@ -378,21 +393,21 @@ internal sealed class BotEngine
                     return false;
 
                 Point pt = state.GetExactScreenPoint(gx, run.Y, clientRect);
-                NativeMethods.MoveCursorHardware(pt.X, pt.Y);
-                NativeMethods.WaitMicroseconds(dragStepMicros);
+                _input.MoveCursorHardware(pt.X, pt.Y);
+                _input.WaitMicroseconds(dragStepMicros);
 
                 if (gx == endX)
                     break;
             }
 
-            NativeMethods.WaitMicroseconds(edgeDwellMicros);
+            _input.WaitMicroseconds(edgeDwellMicros);
         }
         finally
         {
-            NativeMethods.MouseLeftUp();
+            _input.MouseLeftUp();
         }
 
-        NativeMethods.WaitMicroseconds(jumpGapMicros);
+        _input.WaitMicroseconds(jumpGapMicros);
         return true;
     }
 }

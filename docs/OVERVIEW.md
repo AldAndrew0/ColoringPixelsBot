@@ -63,3 +63,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
     * [v26.4.3.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.3.md) — Rimozione `CAMBIO COLORE` (sempre Auto) e pulizia minimalista titoli/etichette UI
     * [v26.4.4.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.4.md) — Hotkey contesto-sicure anti-interferenza e suoni soft a basso volume (`SoftSound.cs`)
     * [v26.4.5.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.5.md) — Restyling estetico Mod Menu a 3 colori medio-scuri, Pill Toggle Switch e trasparenza soft
+    * [v26.4.6.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.6.md) — Refactoring Clean Layered Architecture + MVP e rimozione codice legacy (`VisionEngine.cs`)

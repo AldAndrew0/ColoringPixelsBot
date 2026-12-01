@@ -8,6 +8,14 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.4.6] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.6.md)
+
+### Changed & Removed
+- **Refactoring Completo Clean Layered Architecture + MVP**: riorganizzato l'intero codebase C# in 4 strati (`Core/`, `Application/`, `Infrastructure/`, `Presentation/`) con interfacce dedicate, `ModMenuPresenter`, `Program.cs` come Composition Root, `Modding/` spezzato in 4 classi coese (`SteamGameLocator`, `GameStateIpcBridge`, `AssemblyIlPatcher`, `GameModService`) e controlli UI separati in `Presentation/Controls/`.
+- **Pulizia Codice Morto**: rimosso il vecchio `VisionEngine.cs` (23 KB non più utilizzato dalla `v26.4.0`) e ripulite le firme Win32 inutilizzate.
+
+---
+
 ## [26.4.5] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.5.md)
 
 ### Changed

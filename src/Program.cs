@@ -1,42 +1,62 @@
 using System;
-using System.Threading;
 using System.Windows.Forms;
+using PixelBot.Application.Bot;
+using PixelBot.Application.Presenters;
+using PixelBot.Infrastructure.Audio;
+using PixelBot.Infrastructure.Config;
+using PixelBot.Infrastructure.Modding;
+using PixelBot.Infrastructure.Platform;
+using PixelBot.Presentation.Views;
 
 namespace PixelBot;
 
+/// <summary>
+/// Composition Root: assembla i layer Core, Infrastructure, Application e Presentation secondo Clean Architecture + MVP.
+/// </summary>
 internal static class Program
 {
-    public const string ShowWindowEventName = "PixelBot_ShowWindow_Event_v26";
-    private static Mutex? _mutex;
-
     [STAThread]
     private static void Main()
     {
-        _mutex = new Mutex(true, "PixelBot_SingleInstance_Mutex_v26", out bool createdNew);
-        if (!createdNew)
-        {
-            // Se PixelBot è già avviato (anche se nascosto!), risveglia e mostra subito la finestra esistente
-            try
-            {
-                using var showEvent = EventWaitHandle.OpenExisting(ShowWindowEventName);
-                showEvent.Set();
-            }
-            catch { }
+        using var singleInstance = new SingleInstanceService();
+        if (!singleInstance.TryAcquireOrSignalExisting())
             return;
-        }
 
-        NativeMethods.timeBeginPeriod(1);
+        Win32Native.timeBeginPeriod(1);
         try
         {
-            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            System.Windows.Forms.Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            System.Windows.Forms.Application.EnableVisualStyles();
+            System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+
+            // Infrastructure
+            var configStore  = new IniConfigStore();
+            var soundService = new SoftSoundService();
+            var inputService = new Win32InputService();
+            var gameLocator  = new SteamGameLocator();
+            var ipcBridge    = new GameStateIpcBridge();
+            var ilPatcher    = new AssemblyIlPatcher(gameLocator);
+            var modService   = new GameModService(gameLocator, ipcBridge, ilPatcher);
+
+            // Application
+            var botEngine = new TargetedBotEngine(inputService, modService);
+
+            // Presentation (MVP View + Presenter)
+            using var mainForm = new MainForm();
+            using var presenter = new ModMenuPresenter(
+                view: mainForm,
+                bot: botEngine,
+                modService: modService,
+                configStore: configStore,
+                input: inputService,
+                sound: soundService,
+                singleInstance: singleInstance);
+
+            System.Windows.Forms.Application.Run(mainForm);
         }
         finally
         {
-            NativeMethods.timeEndPeriod(1);
-            _mutex.ReleaseMutex();
+            Win32Native.timeEndPeriod(1);
         }
     }
 }
