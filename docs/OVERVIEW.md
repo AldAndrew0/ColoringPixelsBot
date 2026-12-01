@@ -21,9 +21,9 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
 - **Riconosce disegni sagomati e irregolari**: che il livello sia un quadrato, la **sagoma di un cane** (con orecchie, coda e zampe separate da spazi vuoti), un alambicco, una ciambella con un buco al centro o un arcipelago di isole staccate, PixelBot ricostruisce la **mappa 2D esatta cella per cella (`DrawableMask[r, c]`)**.
 - **Filtra automaticamente i disturbi dinamici (Anti-Neve & Anti-HUD)**: grazie all'analisi delle componenti connesse (Flood-Fill BFS) e al filtro di densità locale, ignora lo sfondo grigio antracite del gioco (`RGB 20, 20, 20`), scarta tutti i **fiocchi di neve** in caduta durante gli eventi stagionali (anche quando toccano il bordo del disegno) ed esclude il riquadro della percentuale (`11%`) e la barra della palette col pupazzo di neve.
 
-### 🎯 B. Solo AutoCalibrazione e Auto-Hide sul Gioco
-- **Nessun click manuale sugli angoli**: basta premere **`F5`** (oppure direttamente **`Avvia / Z`**) e il bot trova da solo i 4 estremi della sagoma al singolo pixel e calcola il centro matematico di ogni cella in base alle dimensioni `NxM` della griglia.
-- **Scompare da solo per mostrare solo il gioco**: non appena avvii la calibrazione o la colorazione, la finestra di PixelBot **si nasconde automaticamente** così che sullo schermo resti visibile esclusivamente *Coloring Pixels*. Puoi richiamare o nascondere il pannello in qualsiasi momento premendo **`F4`**.
+### 🎯 B. Solo AutoCalibrazione, Auto-Hide e Blocco Azioni da Nascosta
+- **Nessun click manuale sugli angoli**: basta premere **`F1`** (oppure direttamente **`Avvia / \`**) e il bot trova da solo i 4 estremi della sagoma al singolo pixel e calcola il centro matematico di ogni cella in base alle dimensioni `NxM` della griglia (`F2` per resettare).
+- **Scompare da solo e blocca i tasti non necessari**: non appena avvii la calibrazione o nascondi la finestra con **`N`** (o col pulsante `—`), l'app **si nasconde automaticamente** e disattiva `F1`/`F2`. Da nascosta, le **uniche due azioni possibili** sono **togliere il nascosto (`N`)** e **avviare/fermare la colorazione (`\`)**.
 
 ### 🛡️ C. Precisione Chirurgica Sub-Cella e Verifica Closed-Loop
 - **Iniezione Hardware `SendInput` Assoluta & Doppia Scansione Diagonale (`v26.3.1`)**: ogni cella viene attraversata toccando due quadranti interni diagonali (`-0.18, -0.15` e `+0.18, +0.15`) tramite pacchetti hardware `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE`, evitando il bordo morto di `1px` della griglia.
@@ -54,3 +54,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
   * **Serie `26.3.X` — Nuovo Stack C# (.NET 10) con Computer Vision Adattiva**:
     * [v26.3.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.0.md) — **Major #3**: Migrazione completa a C# (.NET) con Computer Vision per forme irregolari e recupero closed-loop
     * [v26.3.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.1.md) — Precisione chirurgica cursore sub-cella (doppia scansione diagonale) e hardware `SendInput`
+    * [v26.3.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.2.md) — Redesign UI/UX Minimalista Dark HUD & Key Recorder interattivo

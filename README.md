@@ -31,22 +31,22 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
   * *Alpha / Beta*: [`v0.1.0-alpha`](docs/releases/v0.1.0-alpha.md) • [`v0.2.0-beta`](docs/releases/v0.2.0-beta.md) • [`v0.3.0-beta`](docs/releases/v0.3.0-beta.md)
   * *Serie 26.1 (Motore Base)*: [`v26.1.0`](docs/releases/v26.1.0.md) • [`v26.1.1`](docs/releases/v26.1.1.md) • [`v26.1.2`](docs/releases/v26.1.2.md) • [`v26.1.3`](docs/releases/v26.1.3.md) • [`v26.1.4`](docs/releases/v26.1.4.md)
   * *Serie 26.2 (AutoCalibrazione & GDI)*: [`v26.2.0`](docs/releases/v26.2.0.md) • [`v26.2.1`](docs/releases/v26.2.1.md) • [`v26.2.2`](docs/releases/v26.2.2.md)
-  * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • **[`v26.3.1 (Latest)`](docs/releases/v26.3.1.md)**
+  * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • [`v26.3.1`](docs/releases/v26.3.1.md) • **[`v26.3.2 (Latest)`](docs/releases/v26.3.2.md)**
 
 ---
 
 ## 🚀 Download e Installazione
 
 1. Vai nella sezione **[Releases](../../releases/latest)** su GitHub.
-2. Scarica **`PixelBot_Installer_v26.3.1.exe`**.
+2. Scarica **`PixelBot_Installer_v26.3.2.exe`**.
 3. Avvia l'installazione guidata (non richiede permessi di amministratore).
 
-## ⌨️ Tasti Rapidi
+## ⌨️ Tasti Rapidi (Tutti Personalizzabili)
 
-| Tasto | Funzione |
-|-------|----------|
-| `F5`  | **AutoCalibra CV**: rileva automaticamente la sagoma e nasconde la GUI |
-| `Z`   | **Avvia / Ferma** il bot (esegue anche AutoCalibra CV e nasconde la GUI) |
-| `F3`  | Resetta la calibrazione corrente |
-| `F4`  | Mostra / Nascondi il pannello di PixelBot |
-| `ESC` | **Stop di emergenza** immediato |
+| Tasto | Funzione | Disponibilità |
+|-------|----------|---------------|
+| `F1`  | **AutoCalibra CV**: rileva automaticamente la sagoma e nasconde l'app | Solo a finestra visibile |
+| `F2`  | **Reset** della calibrazione corrente | Solo a finestra visibile |
+| `\`   | **Avvia / Ferma** il bot (esegue anche AutoCalibra CV se necessario) | **Sempre attivo (anche da nascosta)** |
+| `N`   | **Mostra / Nascondi** il pannello di PixelBot | **Sempre attivo (anche da nascosta)** |
+| `ESC` | **Stop di emergenza** immediato | Sempre attivo durante il disegno |

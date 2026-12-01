@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.3.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.3.2.md)
+
+### Changed
+- **Redesign UI/UX Minimalista Dark HUD (`src/MainForm.cs`)**: nuova finestra borderless con angoli arrotondati nativi Windows 11 DWM (`DwmSetWindowAttribute`), header trascinabile con nuova icona pixel-art multi-risoluzione (`assets/PixelBot.ico`), palette scura Indigo (`#12141C` / `#6366F1`), layout compatto a 2 colonne e card stato calibrazione con LED dinamico.
+- **Controlli `DarkDropdown` Owner-Drawn Custom**: sostituiti i `ComboBox` nativi di Windows Forms (che presentavano bordi e frecce bianche Win32) con selettori a tendina scuri disegnati in GDI+ e menu popup `DarkMenuRenderer`.
+- **Nuove Scorciatoie (`F1`, `F2`, `\`, `N`) e Blocco Azioni da App Nascosta**: impostati `F1` (AutoCalibra CV), `F2` (Reset Calibrazione), `\` (Avvia/Ferma Bot) e `N` (Mostra/Nascondi App). Quando l'app viene nascosta, `F1` e `F2` vengono disattivati lasciando attivi esclusivamente `N` (per mostrare l'app) e `\` (per avviare/fermare la colorazione).
+
+---
+
 ## [26.3.1] - 2026-12-01 — [Scheda Completa](docs/releases/v26.3.1.md)
 
 ### Changed

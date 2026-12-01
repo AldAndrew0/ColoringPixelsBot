@@ -117,6 +117,35 @@ internal static class NativeMethods
     [DllImport("winmm.dll")]
     public static extern uint timeEndPeriod(uint uPeriod);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
+
+    public static void EnableRoundedCorners(IntPtr handle)
+    {
+        try
+        {
+            // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+            int pref = 2;
+            DwmSetWindowAttribute(handle, 33, ref pref, sizeof(int));
+        }
+        catch
+        {
+            // Ignora su versioni Windows che non supportano DWM corner preference
+        }
+    }
+
+    public static void DragWindow(IntPtr handle)
+    {
+        ReleaseCapture();
+        SendMessage(handle, 0xA1, 0x2, 0); // WM_NCLBUTTONDOWN, HTCAPTION
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern uint GetPrivateProfileString(
         string lpAppName, string lpKeyName, string lpDefault,
