@@ -122,6 +122,25 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+    public static bool IsColoringPixelsWindow(IntPtr hWnd, IntPtr cachedGameHwnd)
+    {
+        if (hWnd == IntPtr.Zero)
+            return false;
+        if (cachedGameHwnd != IntPtr.Zero && hWnd == cachedGameHwnd)
+            return true;
+
+        var sb = new StringBuilder(64);
+        if (GetWindowText(hWnd, sb, sb.Capacity) <= 0)
+            return false;
+
+        string title = sb.ToString();
+        return title.Contains("Coloring Pixels", StringComparison.OrdinalIgnoreCase) ||
+               title.Equals("ColoringPixels", StringComparison.OrdinalIgnoreCase);
+    }
+
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 

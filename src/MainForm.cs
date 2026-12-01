@@ -667,12 +667,12 @@ internal sealed class MainForm : Form
         UpdateModButtonsVisuals();
         if (GameModPatcher.SetModStates(_modNoErrorsEnabled, _modHighlighterEnabled, out string msg))
         {
-            Console.Beep(1300, 80);
+            SoftSound.PlayClick();
             _lblProgress.Text = msg;
         }
         else
         {
-            SystemSounds.Hand.Play();
+            SoftSound.PlayStop();
             _lblProgress.Text = msg;
         }
     }
@@ -941,18 +941,32 @@ internal sealed class MainForm : Form
         }
     }
 
+    private static bool IsTypingKey(int vk)
+    {
+        // Lettere A-Z, cifre 0-9, barra spaziatrice e punteggiatura OEM
+        if (vk >= (int)Keys.A && vk <= (int)Keys.Z) return true;
+        if (vk >= (int)Keys.D0 && vk <= (int)Keys.D9) return true;
+        if (vk >= (int)Keys.NumPad0 && vk <= (int)Keys.NumPad9) return true;
+        if (vk == (int)Keys.Space) return true;
+        if ((vk >= 0xBA && vk <= 0xDF) || vk == 0xE2) return true;
+        return false;
+    }
+
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode >= 0 && !_isRecordingKey && !_isClosing && IsHandleCreated && !IsDisposed &&
             (wParam == (IntPtr)NativeMethods.WM_KEYDOWN || wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN))
         {
-            int vk = Marshal.ReadInt32(lParam);
+            // Non interferire mai con scorciatoie di sistema (Ctrl+N, Alt+F4, ecc.)
+            if (NativeMethods.IsKeyDown(Keys.ControlKey) || NativeMethods.IsKeyDown(Keys.Menu))
+                return NativeMethods.CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
 
-            // Debounce 140ms per evitare doppi trigger tenendo premuto il tasto
+            int vk = Marshal.ReadInt32(lParam);
             long now = Environment.TickCount64;
+
+            bool isEsc    = (vk == (int)Keys.Escape);
             bool isToggle = (vk == _vkToggle);
             bool isStart  = (vk == _vkStart) || (_vkStart == (int)Keys.Oem5 && vk == (int)Keys.OemBackslash);
-            bool isEsc    = (vk == (int)Keys.Escape);
             bool isAuto   = (vk == _vkAuto);
             bool isReset  = (vk == _vkReset);
 
@@ -963,28 +977,60 @@ internal sealed class MainForm : Form
                     _bot.Stop();
                     SetProgressPercent(0);
                     _lblProgress.Text = "🛑 Stop di emergenza (ESC)";
+                    SoftSound.PlayStop();
                     ShowAppWindow();
                 }));
+                return (IntPtr)1;
             }
-            else if (isToggle && (now - _lastHotkeyTick > 140))
+
+            if (isToggle || isStart || isAuto || isReset)
             {
-                _lastHotkeyTick = now;
-                BeginInvoke(new Action(ToggleGuiVisibility));
-            }
-            else if (isStart && (now - _lastHotkeyTick > 140))
-            {
-                _lastHotkeyTick = now;
-                BeginInvoke(new Action(ToggleStartStop));
-            }
-            else if (_isWindowVisible && isAuto && (now - _lastHotkeyTick > 140))
-            {
-                _lastHotkeyTick = now;
-                BeginInvoke(new Action(() => RunAutoCalibrate(hideWindow: true)));
-            }
-            else if (_isWindowVisible && isReset && (now - _lastHotkeyTick > 140))
-            {
-                _lastHotkeyTick = now;
-                BeginInvoke(new Action(ResetCalibration));
+                IntPtr fg = NativeMethods.GetForegroundWindow();
+                bool isGameOrBot = (fg == Handle) || NativeMethods.IsColoringPixelsWindow(fg, _lastGameHwnd);
+
+                // Toggle (N): attivo su Coloring Pixels / PixelBot (oppure ovunque se è un tasto non-testuale come F4-F12)
+                if (isToggle && (isGameOrBot || !IsTypingKey(_vkToggle)))
+                {
+                    if (now - _lastHotkeyTick > 140)
+                    {
+                        _lastHotkeyTick = now;
+                        BeginInvoke(new Action(ToggleGuiVisibility));
+                    }
+                    // Consuma il tasto per evitare che scriva "n" o rinomini file/icone
+                    return (IntPtr)1;
+                }
+
+                // Avvia/Ferma (\): attivo se il bot sta girando oppure su Coloring Pixels / PixelBot
+                if (isStart && (_bot.IsRunning || isGameOrBot))
+                {
+                    if (now - _lastHotkeyTick > 140)
+                    {
+                        _lastHotkeyTick = now;
+                        BeginInvoke(new Action(ToggleStartStop));
+                    }
+                    return (IntPtr)1;
+                }
+
+                // F1 (AutoCalibra) e F2 (Reset): attivi SOLO a finestra visibile E su gioco/PixelBot (mai su Desktop/Esplora File)
+                if (_isWindowVisible && isGameOrBot && isAuto)
+                {
+                    if (now - _lastHotkeyTick > 140)
+                    {
+                        _lastHotkeyTick = now;
+                        BeginInvoke(new Action(() => RunAutoCalibrate(hideWindow: true)));
+                    }
+                    return (IntPtr)1;
+                }
+
+                if (_isWindowVisible && isGameOrBot && isReset)
+                {
+                    if (now - _lastHotkeyTick > 140)
+                    {
+                        _lastHotkeyTick = now;
+                        BeginInvoke(new Action(ResetCalibration));
+                    }
+                    return (IntPtr)1;
+                }
             }
         }
 
@@ -1035,7 +1081,7 @@ internal sealed class MainForm : Form
         _config.SaveAll();
         UpdateCachedVirtualKeys();
         UpdateFooterStatusText();
-        SystemSounds.Beep.Play();
+        SoftSound.PlayClick();
         SwitchView(showBot: true);
     }
 
@@ -1051,7 +1097,7 @@ internal sealed class MainForm : Form
         _lblStatusDot.ForeColor = ColAmber;
         _lblCalibStatus.Text = "Calibrazione resettata";
         _lblCoords.Text = "Pronto";
-        SystemSounds.Beep.Play();
+        SoftSound.PlayClick();
     }
 
     private bool RunAutoCalibrate(bool hideWindow)
@@ -1069,7 +1115,7 @@ internal sealed class MainForm : Form
         IntPtr gameHwnd = NativeMethods.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
-            SystemSounds.Hand.Play();
+            SoftSound.PlayStop();
             _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
             _lblCalibStatus.Text = "Finestra Coloring Pixels non trovata!";
             ShowAppWindow();
@@ -1082,15 +1128,14 @@ internal sealed class MainForm : Form
 
         if (!RefreshLiveTelemetryUi(requestFresh: true) || _lastState == null)
         {
-            SystemSounds.Hand.Play();
+            SoftSound.PlayStop();
             _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
             _lblCalibStatus.Text = "Apri un disegno nel gioco prima di calibrare";
             ShowAppWindow();
             return false;
         }
 
-        Console.Beep(1200, 90);
-        Console.Beep(1600, 140);
+        SoftSound.PlayReady();
         return true;
     }
 
@@ -1104,7 +1149,7 @@ internal sealed class MainForm : Form
             _bot.Stop();
             SetProgressPercent(0);
             _lblProgress.Text = "🛑 Fermato";
-            Console.Beep(400, 140);
+            SoftSound.PlayStop();
             ShowAppWindow();
             return;
         }
@@ -1120,7 +1165,7 @@ internal sealed class MainForm : Form
         IntPtr gameHwnd = NativeMethods.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
-            SystemSounds.Hand.Play();
+            SoftSound.PlayStop();
             _lblProgress.Text = "❌ Apri Coloring Pixels prima di avviare!";
             ShowAppWindow();
             return;
@@ -1156,9 +1201,9 @@ internal sealed class MainForm : Form
             ? $"✅ Disegno completato al 100%!"
             : message;
         if (completed)
-            Console.Beep(1500, 260);
+            SoftSound.PlayComplete();
         else
-            Console.Beep(350, 200);
+            SoftSound.PlayStop();
 
         // Riapre automaticamente il pannello a fine lavoro o in caso di errore così è subito pronto
         ShowAppWindow();

@@ -8,6 +8,14 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.4.4] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.4.md)
+
+### Fixed & Changed
+- **Hotkey Contesto-Sicure e Consumo Tasto (`src/MainForm.cs`, `src/NativeMethods.cs`)**: le scorciatoie (`N`, `\`, `F1`, `F2`) si attivano solo con *Coloring Pixels* o *PixelBot* in primo piano, ignorano `Ctrl`/`Alt` e consumano il tasto (`return 1`) per non scrivere caratteri né attivare la rinomina di Windows (`F2`/`N`) sul Desktop o in altre applicazioni.
+- **Nuovi Suoni Soft a Basso Volume (`src/SoftSound.cs`)**: rimossi tutti i `Console.Beep` e `SystemSounds` striduli e sostituiti con toni sinusoidali caldi sintetizzati in RAM a volume molto basso e con fade-in/fade-out morbido (`PlayClick`, `PlayReady`, `PlayComplete`, `PlayStop`).
+
+---
+
 ## [26.4.3] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.3.md)
 
 ### Changed

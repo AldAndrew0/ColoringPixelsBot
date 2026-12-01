@@ -61,3 +61,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
     * [v26.4.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.1.md) — Bugfix stack IL `PB_ExportFullState` (`PB_HookV31`) e riparazione automatica in-place
     * [v26.4.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.2.md) — Bugfix riapertura app da nascosta (`WH_KEYBOARD_LL`, Tray Icon, risveglio da icona e auto-show al 100%)
     * [v26.4.3.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.3.md) — Rimozione `CAMBIO COLORE` (sempre Auto) e pulizia minimalista titoli/etichette UI
+    * [v26.4.4.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.4.md) — Hotkey contesto-sicure anti-interferenza e suoni soft a basso volume (`SoftSound.cs`)
