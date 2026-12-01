@@ -8,18 +8,15 @@ namespace PixelBot;
 
 internal sealed class AppConfig
 {
-    public const string AppVersion = "26.3.2";
+    public const string AppVersion = "26.4.3";
     public const string AppTitle   = "PixelBot v" + AppVersion;
 
     public string IniPath { get; }
 
-    public string Grid        { get; set; } = "32x32";
-    public string Colors      { get; set; } = "10";
-    public string Speed       { get; set; } = "1.0x (Originale)";
-    public string ColorSwitch { get; set; } = "Auto (Gioco)";
+    public string Speed { get; set; } = "1.0x";
 
     // Impostazioni di default:
-    // F1 = AutoCalibra CV | F2 = Reset Calibrazione | \ = Avvia/Stop Bot | N = Mostra/Nascondi GUI
+    // F1 = AutoCalibra | F2 = Reset | \ = Avvia/Stop | N = Mostra/Nascondi
     public string HK_Auto      { get; set; } = "F1";
     public string HK_Reset     { get; set; } = "F2";
     public string HK_Start     { get; set; } = @"\";
@@ -31,20 +28,29 @@ internal sealed class AppConfig
         Load();
     }
 
+    public static string NormalizeSpeed(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "1.0x";
+
+        string s = raw.Trim();
+        if (s.StartsWith("0.50x")) return "0.50x";
+        if (s.StartsWith("0.75x")) return "0.75x";
+        if (s.StartsWith("1.0x"))  return "1.0x";
+        if (s.StartsWith("1.25x")) return "1.25x";
+        if (s.StartsWith("1.50x")) return "1.50x";
+        if (s.StartsWith("2.0x"))  return "2.0x";
+        if (s.StartsWith("3.0x"))  return "3.0x";
+        return "1.0x";
+    }
+
     public void Load()
     {
-        Grid        = ReadIni("Settings", "Grid",        "32x32");
-        Colors      = ReadIni("Settings", "Colors",      "10");
-        Speed       = ReadIni("Settings", "Speed",       "1.0x (Originale)");
-        ColorSwitch = ReadIni("Settings", "ColorSwitch", "Auto (Gioco)");
-
-        if (int.TryParse(Speed, out _))
-            Speed = "1.0x (Originale)";
+        Speed = NormalizeSpeed(ReadIni("Settings", "Speed", "1.0x"));
 
         string hkLayoutVersion = ReadIni("Hotkeys", "LayoutVersion", "1");
         if (hkLayoutVersion != "3")
         {
-            // Migrazione automatica al layout: F1 (AutoCalibra), F2 (Reset), \ (Avvia), N (Nascondi/Mostra)
             HK_Auto      = "F1";
             HK_Reset     = "F2";
             HK_Start     = @"\";
@@ -62,10 +68,7 @@ internal sealed class AppConfig
 
     public void SaveSettingsOnly()
     {
-        WriteIni("Settings", "Grid",        Grid.Trim());
-        WriteIni("Settings", "Colors",      Colors.Trim());
-        WriteIni("Settings", "Speed",       Speed);
-        WriteIni("Settings", "ColorSwitch", ColorSwitch);
+        WriteIni("Settings", "Speed", NormalizeSpeed(Speed));
     }
 
     public void SaveAll()

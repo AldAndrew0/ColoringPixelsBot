@@ -27,18 +27,20 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
 
 * 📖 **[Cos'è PixelBot e Cosa Fa (`docs/OVERVIEW.md`)](docs/OVERVIEW.md)**
 * ⚙️ **[Come Funziona Esattamente — Architettura e Computer Vision (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)**
+* 🧩 **[Guida Modding In-Game — No-Errori, Evidenziatore e Auto-Detect (`docs/MODDING.md`)](docs/MODDING.md)**
 * 🗂️ **Schede di tutte le Release (`docs/releases/`)**:
   * *Alpha / Beta*: [`v0.1.0-alpha`](docs/releases/v0.1.0-alpha.md) • [`v0.2.0-beta`](docs/releases/v0.2.0-beta.md) • [`v0.3.0-beta`](docs/releases/v0.3.0-beta.md)
   * *Serie 26.1 (Motore Base)*: [`v26.1.0`](docs/releases/v26.1.0.md) • [`v26.1.1`](docs/releases/v26.1.1.md) • [`v26.1.2`](docs/releases/v26.1.2.md) • [`v26.1.3`](docs/releases/v26.1.3.md) • [`v26.1.4`](docs/releases/v26.1.4.md)
   * *Serie 26.2 (AutoCalibrazione & GDI)*: [`v26.2.0`](docs/releases/v26.2.0.md) • [`v26.2.1`](docs/releases/v26.2.1.md) • [`v26.2.2`](docs/releases/v26.2.2.md)
-  * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • [`v26.3.1`](docs/releases/v26.3.1.md) • **[`v26.3.2 (Latest)`](docs/releases/v26.3.2.md)**
+  * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • [`v26.3.1`](docs/releases/v26.3.1.md) • [`v26.3.2`](docs/releases/v26.3.2.md)
+  * *Serie 26.4 (Mod Menu & Live IL Patcher)*: [`v26.4.0`](docs/releases/v26.4.0.md) • [`v26.4.1`](docs/releases/v26.4.1.md) • [`v26.4.2`](docs/releases/v26.4.2.md) • **[`v26.4.3 (Latest)`](docs/releases/v26.4.3.md)**
 
 ---
 
 ## 🚀 Download e Installazione
 
 1. Vai nella sezione **[Releases](../../releases/latest)** su GitHub.
-2. Scarica **`PixelBot_Installer_v26.3.2.exe`**.
+2. Scarica **`PixelBot_Installer_v26.4.3.exe`**.
 3. Avvia l'installazione guidata (non richiede permessi di amministratore).
 
 ## ⌨️ Tasti Rapidi (Tutti Personalizzabili)

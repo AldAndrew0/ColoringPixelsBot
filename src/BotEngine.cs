@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -25,13 +26,14 @@ internal sealed class BotEngine
         NativeMethods.MouseLeftUp();
     }
 
-    public void Start(
-        CanvasAnalysisResult analysis,
+    /// <summary>
+    /// Avvia la colorazione mirata (Sniper Mode): legge direttamente dalla camera e dalla griglia di Unity
+    /// SOLO le celle del colore attualmente selezionato (le stesse evidenziate dall'Evidenziatore),
+    /// cliccando esattamente al centro di ogni pixel quadrato senza fare nessuna onda a vuoto.
+    /// </summary>
+    public void StartTargeted(
         IntPtr gameHwnd,
-        int numColors,
-        string speedPreset,
-        string colorSwitchMode,
-        Keys startStopKey)
+        string speedPreset)
     {
         if (_isRunning)
         {
@@ -40,7 +42,7 @@ internal sealed class BotEngine
         }
 
         _isRunning = true;
-        _workerThread = new Thread(() => RunLoop(analysis, gameHwnd, numColors, speedPreset, colorSwitchMode, startStopKey))
+        _workerThread = new Thread(() => RunTargetedLoop(gameHwnd, speedPreset))
         {
             IsBackground = true,
             Priority = ThreadPriority.Highest
@@ -48,46 +50,56 @@ internal sealed class BotEngine
         _workerThread.Start();
     }
 
-    private static void GetSpeedTimings(string speedPreset, out long subStepMicros, out long edgeDwellMicros, out long rowTurnMicros)
+    private static void GetTargetedTimings(
+        string speedPreset,
+        out long dragStepMicros,
+        out long edgeDwellMicros,
+        out long singleClickMicros,
+        out long jumpGapMicros)
     {
-        // Ogni cella viene attraversata con 2 micro-passi interni diagonali (subStepMicros per micro-passo).
-        // Questo raddoppia la densità di campionamento di Unity dentro ogni cella senza perdere velocità.
-        switch (speedPreset)
+        switch (AppConfig.NormalizeSpeed(speedPreset))
         {
-            case "0.50x (Lento)":
-                subStepMicros   = 950;
-                edgeDwellMicros = 8500;
-                rowTurnMicros   = 11000;
+            case "0.50x":
+                dragStepMicros    = 2200;
+                edgeDwellMicros   = 8500;
+                singleClickMicros = 9000;
+                jumpGapMicros     = 3500;
                 break;
             case "0.75x":
-                subStepMicros   = 600;
-                edgeDwellMicros = 7000;
-                rowTurnMicros   = 8500;
+                dragStepMicros    = 1500;
+                edgeDwellMicros   = 6500;
+                singleClickMicros = 7000;
+                jumpGapMicros     = 2500;
                 break;
             case "1.25x":
-                subStepMicros   = 290;
-                edgeDwellMicros = 5000;
-                rowTurnMicros   = 5500;
+                dragStepMicros    = 750;
+                edgeDwellMicros   = 4200;
+                singleClickMicros = 4800;
+                jumpGapMicros     = 1400;
                 break;
             case "1.50x":
-                subStepMicros   = 220;
-                edgeDwellMicros = 4500;
-                rowTurnMicros   = 4500;
+                dragStepMicros    = 550;
+                edgeDwellMicros   = 3600;
+                singleClickMicros = 4200;
+                jumpGapMicros     = 1100;
                 break;
             case "2.0x":
-                subStepMicros   = 160;
-                edgeDwellMicros = 3800;
-                rowTurnMicros   = 3800;
+                dragStepMicros    = 400;
+                edgeDwellMicros   = 3000;
+                singleClickMicros = 3600;
+                jumpGapMicros     = 900;
                 break;
-            case "3.0x (Max)":
-                subStepMicros   = 110;
-                edgeDwellMicros = 3200;
-                rowTurnMicros   = 3000;
+            case "3.0x":
+                dragStepMicros    = 260;
+                edgeDwellMicros   = 2400;
+                singleClickMicros = 3000;
+                jumpGapMicros     = 650;
                 break;
-            default: // "1.0x (Originale)"
-                subStepMicros   = 380;
-                edgeDwellMicros = 6000;
-                rowTurnMicros   = 7000;
+            default: // "1.0x"
+                dragStepMicros    = 1050;
+                edgeDwellMicros   = 5200;
+                singleClickMicros = 5800;
+                jumpGapMicros     = 1800;
                 break;
         }
     }
@@ -116,15 +128,74 @@ internal sealed class BotEngine
         return true;
     }
 
-    private void RunLoop(
-        CanvasAnalysisResult analysis,
-        IntPtr gameHwnd,
-        int numColors,
-        string speedPreset,
-        string colorSwitchMode,
-        Keys startStopKey)
+    private readonly record struct RowRun(int Y, int XStart, int XEnd);
+
+    private static List<RowRun> BuildContiguousRuns(
+        LiveGameState state,
+        Rectangle clientRect,
+        out int skippedOffscreen)
     {
-        GetSpeedTimings(speedPreset, out long subStepMicros, out long edgeDwellMicros, out long rowTurnMicros);
+        skippedOffscreen = 0;
+        var runs = new List<RowRun>();
+        if (state.TargetCells.Count == 0)
+            return runs;
+
+        // Area cliccabile sicura: esclude la barra della palette in basso (~14.5% dell'altezza client)
+        int minWinX = clientRect.Left + 4;
+        int maxWinX = clientRect.Right - 4;
+        int minWinY = clientRect.Top + 4;
+        int maxWinY = clientRect.Bottom - Math.Max(135, (int)Math.Round(clientRect.Height * 0.145));
+
+        // Raggruppa per riga Y (già ordinati dall'alto in basso e da sinistra a destra)
+        var byRow = new SortedDictionary<int, List<int>>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+        foreach (var cell in state.TargetCells)
+        {
+            Point pt = state.GetExactScreenPoint(cell.X, cell.Y, clientRect);
+            if (pt.X < minWinX || pt.X > maxWinX || pt.Y < minWinY || pt.Y > maxWinY)
+            {
+                skippedOffscreen++;
+                continue;
+            }
+
+            if (!byRow.TryGetValue(cell.Y, out var xs))
+            {
+                xs = new List<int>();
+                byRow[cell.Y] = xs;
+            }
+            xs.Add(cell.X);
+        }
+
+        foreach (var kv in byRow)
+        {
+            int y = kv.Key;
+            List<int> xs = kv.Value;
+            xs.Sort();
+
+            int start = xs[0];
+            int prev  = xs[0];
+            for (int i = 1; i < xs.Count; i++)
+            {
+                int cur = xs[i];
+                if (cur == prev + 1)
+                {
+                    prev = cur;
+                }
+                else if (cur > prev + 1)
+                {
+                    runs.Add(new RowRun(y, start, prev));
+                    start = cur;
+                    prev  = cur;
+                }
+            }
+            runs.Add(new RowRun(y, start, prev));
+        }
+
+        return runs;
+    }
+
+    private void RunTargetedLoop(IntPtr gameHwnd, string speedPreset)
+    {
+        GetTargetedTimings(speedPreset, out long dragStepMicros, out long edgeDwellMicros, out long singleClickMicros, out long jumpGapMicros);
 
         try
         {
@@ -134,90 +205,123 @@ internal sealed class BotEngine
                 Thread.Sleep(60);
             }
 
-            for (int colorIdx = 1; colorIdx <= numColors; colorIdx++)
+            int lastColorId = -1;
+            int sameColorRetries = 0;
+
+            while (_isRunning)
             {
                 if (!CheckSafetyAndKeys(gameHwnd))
                     return;
 
-                ProgressChanged?.Invoke(colorIdx, numColors, $"🎨 Colore {colorIdx} / {numColors}");
-
-                // Cattura l'impronta visiva del primo slot nella barra palette prima di iniziare la passata
-                byte[]? slotBefore = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
-
-                // ────────────────────────────────────────────────────────────────
-                // FASE 1: Serpentina Orizzontale Sub-Cella (2 punti diagonali per cella)
-                // Evita il filo morto di 1px della griglia e garantisce 2 pacchetti
-                // hardware SendInput dentro il corpo attivo di ogni singola cella.
-                // ────────────────────────────────────────────────────────────────
-                if (!ExecuteHorizontalSegmentsPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros, rowTurnMicros, yBias: 0.0))
-                    return;
-
-                // ────────────────────────────────────────────────────────────────
-                // FASE 2: Rifinitura Bordi Verticali e Orizzontali della Sagoma
-                // ────────────────────────────────────────────────────────────────
-                if (!ExecutePerimeterRefinementPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros))
-                    return;
-
-                // ────────────────────────────────────────────────────────────────
-                // FASE 3: Verifica Visiva Closed-Loop Multi-Stadio
-                // Se lo Slot 1 della palette non è ancora scalato al colore successivo,
-                // esegue fino a 2 passate di recupero con angoli e offset diversi.
-                // ────────────────────────────────────────────────────────────────
-                NativeMethods.WaitMicroseconds(20000);
-                byte[]? slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
-
-                if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
+                if (!NativeMethods.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
                 {
-                    // Stadio Recupero 1: Sniper sulle celle bianche rimaste + Passata Verticale Ortogonale
-                    ProgressChanged?.Invoke(colorIdx, numColors, $"🔍 Precisione 1/2 Colore {colorIdx}/{numColors}...");
-                    var untouched = VisionEngine.FindUntouchedBrightCells(analysis);
-                    if (untouched.Count > 0 && untouched.Count <= 300)
+                    Finished?.Invoke("⚠️ Finestra Coloring Pixels minimizzata", false);
+                    return;
+                }
+
+                // Richiede a Unity lo snapshot live esatto (camera + celle non colorate del colore selezionato)
+                if (!GameModPatcher.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 220) || state == null)
+                {
+                    Finished?.Invoke("⚠️ Nessun livello aperto rilevato dal gioco", false);
+                    return;
+                }
+
+                if (state.RemainingColors <= 0)
+                {
+                    _isRunning = false;
+                    Finished?.Invoke("✅ Disegno completato al 100%!", true);
+                    return;
+                }
+
+                if (state.SelectedColorId <= 0)
+                {
+                    Finished?.Invoke("⚠️ Seleziona un colore nella tavolozza e riavvia", false);
+                    return;
+                }
+
+                int completedColors = Math.Max(0, state.TotalColors - state.RemainingColors);
+                int currentIdx = Math.Min(state.TotalColors, completedColors + 1);
+
+                if (state.SelectedColorId == lastColorId)
+                {
+                    sameColorRetries++;
+                    if (sameColorRetries > 5)
                     {
-                        foreach (Point pt in untouched)
+                        Finished?.Invoke("⚠️ Alcuni pixel sono fuori schermo (fai zoom out)", false);
+                        return;
+                    }
+                }
+                else
+                {
+                    lastColorId = state.SelectedColorId;
+                    sameColorRetries = 0;
+                }
+
+                var runs = BuildContiguousRuns(state, clientRect, out int skippedOffscreen);
+                if (runs.Count == 0)
+                {
+                    if (skippedOffscreen > 0)
+                    {
+                        Finished?.Invoke("⚠️ Pixel del colore corrente fuori schermo (zoom out)", false);
+                        return;
+                    }
+
+                    // Tutte le celle di questo colore sono già completate: attendi auto-switch del gioco
+                    Thread.Sleep(55);
+                    continue;
+                }
+
+                // Su eventuali retry per singoli pixel saltati, rallenta leggermente per garanzia al 100%
+                long curDragStep = dragStepMicros    + (sameColorRetries * 450);
+                long curEdge     = edgeDwellMicros   + (sameColorRetries * 2000);
+                long curClick    = singleClickMicros + (sameColorRetries * 2200);
+
+                string label = sameColorRetries == 0
+                    ? $"🎯 Colore #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}"
+                    : $"🔍 Rifinitura #{state.SelectedColorId} ({state.TargetCells.Count} px rimasti)";
+                ProgressChanged?.Invoke(currentIdx, state.TotalColors, label);
+
+                // Percorre SOLO le righe che contengono celle del colore selezionato (alternando L->R / R->L per riga)
+                int prevY = int.MinValue;
+                int rowDir = 1;
+                int runIdx = 0;
+
+                while (runIdx < runs.Count)
+                {
+                    if (!CheckSafetyAndKeys(gameHwnd))
+                        return;
+
+                    int curY = runs[runIdx].Y;
+                    int rowEndIdx = runIdx;
+                    while (rowEndIdx + 1 < runs.Count && runs[rowEndIdx + 1].Y == curY)
+                        rowEndIdx++;
+
+                    if (prevY != int.MinValue)
+                        rowDir = -rowDir;
+                    prevY = curY;
+
+                    if (rowDir == 1)
+                    {
+                        for (int k = runIdx; k <= rowEndIdx; k++)
                         {
-                            if (!CheckSafetyAndKeys(gameHwnd))
+                            if (!ExecuteTargetRun(state, clientRect, runs[k], leftToRight: true, gameHwnd, curDragStep, curEdge, curClick, jumpGapMicros))
                                 return;
-                            NativeMethods.MoveCursorHardware(pt.X, pt.Y);
-                            NativeMethods.MouseLeftDown();
-                            NativeMethods.WaitMicroseconds(edgeDwellMicros);
-                            NativeMethods.MouseLeftUp();
-                            NativeMethods.WaitMicroseconds(1500);
+                        }
+                    }
+                    else
+                    {
+                        for (int k = rowEndIdx; k >= runIdx; k--)
+                        {
+                            if (!ExecuteTargetRun(state, clientRect, runs[k], leftToRight: false, gameHwnd, curDragStep, curEdge, curClick, jumpGapMicros))
+                                return;
                         }
                     }
 
-                    NativeMethods.WaitMicroseconds(15000);
-                    slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
-
-                    if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
-                    {
-                        if (!ExecuteVerticalSegmentsPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros, rowTurnMicros))
-                            return;
-
-                        NativeMethods.WaitMicroseconds(20000);
-                        slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
-
-                        // Stadio Recupero 2: Se ancora manca 1 pixel ostinato vicino a un bordo riga,
-                        // esegue una passata orizzontale con offset verticale +0.20*CellHeight
-                        if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
-                        {
-                            ProgressChanged?.Invoke(colorIdx, numColors, $"🔍 Precisione 2/2 Colore {colorIdx}/{numColors}...");
-                            if (!ExecuteHorizontalSegmentsPass(analysis, gameHwnd, subStepMicros + 150, edgeDwellMicros + 1500, rowTurnMicros, yBias: 0.18))
-                                return;
-                        }
-                    }
+                    runIdx = rowEndIdx + 1;
                 }
 
-                if (_isRunning && colorIdx < numColors)
-                {
-                    AdvanceToNextColor(colorSwitchMode);
-                }
-            }
-
-            NativeMethods.MouseLeftUp();
-            if (_isRunning)
-            {
-                _isRunning = false;
-                Finished?.Invoke("✅ Completato! (Premi F4 per il pannello)", true);
+                // Breve pausa di 25ms per permettere a Unity di processare l'ultimo click e scalare la palette
+                NativeMethods.WaitMicroseconds(25000);
             }
         }
         finally
@@ -227,337 +331,68 @@ internal sealed class BotEngine
         }
     }
 
-    /// <summary>
-    /// Attraversa ogni cella (r, c) visitando 2 punti interni diagonali:
-    /// (-0.18, -0.16 + yBias) e (+0.18, +0.16 + yBias).
-    /// In questo modo:
-    /// 1. Il cursore non corre mai sopra la linea nera di separazione tra due righe.
-    /// 2. Unity riceve 2 pacchetti hardware SendInput dentro il quadrato attivo di ogni cella.
-    /// </summary>
-    private static void SweepCellSubPointsHorizontal(
-        CanvasAnalysisResult analysis,
-        int r,
-        int c,
-        int dir,
-        double yBias,
-        long subStepMicros)
-    {
-        double fx1 = dir == 1 ? -0.18 :  0.18;
-        double fx2 = dir == 1 ?  0.18 : -0.18;
-        double fy1 = Math.Clamp(-0.15 + yBias, -0.32, 0.32);
-        double fy2 = Math.Clamp( 0.15 + yBias, -0.32, 0.32);
-
-        Point p1 = analysis.GetCellScreenSubPoint(r, c, fx1, fy1);
-        NativeMethods.MoveCursorHardware(p1.X, p1.Y);
-        NativeMethods.WaitMicroseconds(subStepMicros);
-
-        Point p2 = analysis.GetCellScreenSubPoint(r, c, fx2, fy2);
-        NativeMethods.MoveCursorHardware(p2.X, p2.Y);
-        NativeMethods.WaitMicroseconds(subStepMicros);
-    }
-
-    private static void SweepCellSubPointsVertical(
-        CanvasAnalysisResult analysis,
-        int r,
-        int c,
-        int dir,
-        long subStepMicros)
-    {
-        double fy1 = dir == 1 ? -0.18 :  0.18;
-        double fy2 = dir == 1 ?  0.18 : -0.18;
-
-        Point p1 = analysis.GetCellScreenSubPoint(r, c, -0.15, fy1);
-        NativeMethods.MoveCursorHardware(p1.X, p1.Y);
-        NativeMethods.WaitMicroseconds(subStepMicros);
-
-        Point p2 = analysis.GetCellScreenSubPoint(r, c,  0.15, fy2);
-        NativeMethods.MoveCursorHardware(p2.X, p2.Y);
-        NativeMethods.WaitMicroseconds(subStepMicros);
-    }
-
-    private bool ExecuteHorizontalSegmentsPass(
-        CanvasAnalysisResult analysis,
+    private bool ExecuteTargetRun(
+        LiveGameState state,
+        Rectangle clientRect,
+        RowRun run,
+        bool leftToRight,
         IntPtr gameHwnd,
-        long subStepMicros,
+        long dragStepMicros,
         long edgeDwellMicros,
-        long rowTurnMicros,
-        double yBias)
+        long singleClickMicros,
+        long jumpGapMicros)
     {
-        int dir = 1;
-        bool inDrag = false;
+        if (!CheckSafetyAndKeys(gameHwnd))
+            return false;
+
+        if (run.XStart == run.XEnd)
+        {
+            // Singolo pixel quadrato isolato: clicca esattamente al centro morto del quadrato
+            Point pt = state.GetExactScreenPoint(run.XStart, run.Y, clientRect);
+            NativeMethods.MoveCursorHardware(pt.X, pt.Y);
+            NativeMethods.WaitMicroseconds(450);
+            NativeMethods.MouseLeftDown();
+            NativeMethods.WaitMicroseconds(singleClickMicros);
+            NativeMethods.MouseLeftUp();
+            NativeMethods.WaitMicroseconds(jumpGapMicros);
+            return true;
+        }
+
+        // Segmento contiguo di pixel dello STESSO colore selezionato:
+        // trascina esattamente lungo il centro dei pixel quadrati da start a end e poi solleva il mouse
+        int startX = leftToRight ? run.XStart : run.XEnd;
+        int endX   = leftToRight ? run.XEnd   : run.XStart;
+        int step   = leftToRight ? 1 : -1;
+
+        Point pStart = state.GetExactScreenPoint(startX, run.Y, clientRect);
+        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
+        NativeMethods.WaitMicroseconds(400);
+        NativeMethods.MouseLeftDown();
+        NativeMethods.WaitMicroseconds(edgeDwellMicros);
 
         try
         {
-            for (int r = 0; r < analysis.Rows; r++)
+            for (int gx = startX; ; gx += step)
             {
-                if (!CheckSafetyAndKeys(gameHwnd))
+                if (!_isRunning)
                     return false;
 
-                var segs = analysis.RowSegments[r];
-                if (segs.Count == 0)
-                    continue;
+                Point pt = state.GetExactScreenPoint(gx, run.Y, clientRect);
+                NativeMethods.MoveCursorHardware(pt.X, pt.Y);
+                NativeMethods.WaitMicroseconds(dragStepMicros);
 
-                if (dir == 1)
-                {
-                    for (int s = 0; s < segs.Count; s++)
-                    {
-                        if (!CheckSafetyAndKeys(gameHwnd))
-                            return false;
-
-                        GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenSubPoint(r, seg.Start, -0.20, yBias);
-
-                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                        if (!inDrag)
-                        {
-                            NativeMethods.MouseLeftDown();
-                            inDrag = true;
-                        }
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        for (int c = seg.Start; c <= seg.End; c++)
-                        {
-                            if (!_isRunning) return false;
-                            SweepCellSubPointsHorizontal(analysis, r, c, 1, yBias, subStepMicros);
-                        }
-
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        // Rilascia il click a fine segmento quando la riga è divisa in più parti (es. orecchie/zampe)
-                        if (segs.Count > 1)
-                        {
-                            NativeMethods.MouseLeftUp();
-                            inDrag = false;
-                        }
-                    }
-                }
-                else
-                {
-                    for (int s = segs.Count - 1; s >= 0; s--)
-                    {
-                        if (!CheckSafetyAndKeys(gameHwnd))
-                            return false;
-
-                        GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenSubPoint(r, seg.End, 0.20, yBias);
-
-                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                        if (!inDrag)
-                        {
-                            NativeMethods.MouseLeftDown();
-                            inDrag = true;
-                        }
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        for (int c = seg.End; c >= seg.Start; c--)
-                        {
-                            if (!_isRunning) return false;
-                            SweepCellSubPointsHorizontal(analysis, r, c, -1, yBias, subStepMicros);
-                        }
-
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        if (segs.Count > 1)
-                        {
-                            NativeMethods.MouseLeftUp();
-                            inDrag = false;
-                        }
-                    }
-                }
-
-                NativeMethods.WaitMicroseconds(rowTurnMicros);
-                dir = -dir;
+                if (gx == endX)
+                    break;
             }
-            return true;
+
+            NativeMethods.WaitMicroseconds(edgeDwellMicros);
         }
         finally
         {
-            if (inDrag)
-                NativeMethods.MouseLeftUp();
-        }
-    }
-
-    private bool ExecuteVerticalSegmentsPass(
-        CanvasAnalysisResult analysis,
-        IntPtr gameHwnd,
-        long subStepMicros,
-        long edgeDwellMicros,
-        long colTurnMicros)
-    {
-        int dir = 1;
-        bool inDrag = false;
-
-        try
-        {
-            for (int c = 0; c < analysis.Cols; c++)
-            {
-                if (!CheckSafetyAndKeys(gameHwnd))
-                    return false;
-
-                var segs = analysis.ColSegments[c];
-                if (segs.Count == 0)
-                    continue;
-
-                if (dir == 1)
-                {
-                    for (int s = 0; s < segs.Count; s++)
-                    {
-                        if (!CheckSafetyAndKeys(gameHwnd))
-                            return false;
-
-                        GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenSubPoint(seg.Start, c, 0.0, -0.20);
-
-                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                        if (!inDrag)
-                        {
-                            NativeMethods.MouseLeftDown();
-                            inDrag = true;
-                        }
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        for (int r = seg.Start; r <= seg.End; r++)
-                        {
-                            if (!_isRunning) return false;
-                            SweepCellSubPointsVertical(analysis, r, c, 1, subStepMicros);
-                        }
-
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        if (segs.Count > 1)
-                        {
-                            NativeMethods.MouseLeftUp();
-                            inDrag = false;
-                        }
-                    }
-                }
-                else
-                {
-                    for (int s = segs.Count - 1; s >= 0; s--)
-                    {
-                        if (!CheckSafetyAndKeys(gameHwnd))
-                            return false;
-
-                        GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenSubPoint(seg.End, c, 0.0, 0.20);
-
-                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                        if (!inDrag)
-                        {
-                            NativeMethods.MouseLeftDown();
-                            inDrag = true;
-                        }
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        for (int r = seg.End; r >= seg.Start; r--)
-                        {
-                            if (!_isRunning) return false;
-                            SweepCellSubPointsVertical(analysis, r, c, -1, subStepMicros);
-                        }
-
-                        NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                        if (segs.Count > 1)
-                        {
-                            NativeMethods.MouseLeftUp();
-                            inDrag = false;
-                        }
-                    }
-                }
-
-                NativeMethods.WaitMicroseconds(colTurnMicros);
-                dir = -dir;
-            }
-            return true;
-        }
-        finally
-        {
-            if (inDrag)
-                NativeMethods.MouseLeftUp();
-        }
-    }
-
-    private bool ExecutePerimeterRefinementPass(
-        CanvasAnalysisResult analysis,
-        IntPtr gameHwnd,
-        long subStepMicros,
-        long edgeDwellMicros)
-    {
-        int borderColCount = Math.Min(4, analysis.Cols / 2);
-        var borderCols = new List<int>();
-        for (int i = 0; i < borderColCount; i++) borderCols.Add(i);
-        for (int i = 0; i < borderColCount; i++) borderCols.Add(analysis.Cols - 1 - i);
-
-        foreach (int c in borderCols)
-        {
-            if (!CheckSafetyAndKeys(gameHwnd))
-                return false;
-
-            foreach (GridSegment seg in analysis.ColSegments[c])
-            {
-                Point pStart = analysis.GetCellScreenSubPoint(seg.Start, c, 0.0, -0.18);
-                NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                NativeMethods.MouseLeftDown();
-                NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                for (int r = seg.Start; r <= seg.End; r++)
-                {
-                    if (!_isRunning) { NativeMethods.MouseLeftUp(); return false; }
-                    SweepCellSubPointsVertical(analysis, r, c, 1, subStepMicros);
-                }
-
-                NativeMethods.WaitMicroseconds(edgeDwellMicros);
-                NativeMethods.MouseLeftUp();
-            }
+            NativeMethods.MouseLeftUp();
         }
 
-        int borderRowCount = Math.Min(4, analysis.Rows / 2);
-        var borderRows = new List<int>();
-        for (int i = 0; i < borderRowCount; i++) borderRows.Add(i);
-        for (int i = 0; i < borderRowCount; i++) borderRows.Add(analysis.Rows - 1 - i);
-
-        foreach (int r in borderRows)
-        {
-            if (!CheckSafetyAndKeys(gameHwnd))
-                return false;
-
-            foreach (GridSegment seg in analysis.RowSegments[r])
-            {
-                Point pStart = analysis.GetCellScreenSubPoint(r, seg.Start, -0.18, 0.0);
-                NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
-                NativeMethods.MouseLeftDown();
-                NativeMethods.WaitMicroseconds(edgeDwellMicros);
-
-                for (int c = seg.Start; c <= seg.End; c++)
-                {
-                    if (!_isRunning) { NativeMethods.MouseLeftUp(); return false; }
-                    SweepCellSubPointsHorizontal(analysis, r, c, 1, 0.0, subStepMicros);
-                }
-
-                NativeMethods.WaitMicroseconds(edgeDwellMicros);
-                NativeMethods.MouseLeftUp();
-            }
-        }
-
+        NativeMethods.WaitMicroseconds(jumpGapMicros);
         return true;
-    }
-
-    private static void AdvanceToNextColor(string mode)
-    {
-        if (mode == "Rotellina Giù")
-        {
-            NativeMethods.MouseWheel(-120);
-            Thread.Sleep(35);
-        }
-        else if (mode == "Rotellina Su")
-        {
-            NativeMethods.MouseWheel(120);
-            Thread.Sleep(35);
-        }
-        else if (mode == "Freccia Destra")
-        {
-            NativeMethods.SendKeyPress(Keys.Right);
-            Thread.Sleep(35);
-        }
     }
 }

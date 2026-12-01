@@ -1,9 +1,13 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Media;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace PixelBot;
@@ -169,13 +173,6 @@ internal sealed class DarkDropdown : Control
 
 internal sealed class MainForm : Form
 {
-    private const int HOTKEY_ID_TOGGLE_GUI    = 1001;
-    private const int HOTKEY_ID_EMERGENCY     = 1002;
-    private const int HOTKEY_ID_AUTOCALIB     = 1003;
-    private const int HOTKEY_ID_RESET         = 1004;
-    private const int HOTKEY_ID_STARTSTOP     = 1005;
-    private const int HOTKEY_ID_STARTSTOP_ALT = 1006;
-
     // Palette Colori Dark Minimalist HUD
     private static readonly Color ColBg         = Color.FromArgb(18, 20, 28);
     private static readonly Color ColCard       = Color.FromArgb(26, 29, 40);
@@ -187,13 +184,39 @@ internal sealed class MainForm : Form
     private static readonly Color ColTextMain   = Color.FromArgb(243, 244, 246);
     private static readonly Color ColTextMuted  = Color.FromArgb(156, 163, 175);
     private static readonly Color ColEmerald    = Color.FromArgb(16, 185, 129);
+    private static readonly Color ColEmeraldBg  = Color.FromArgb(18, 65, 52);
     private static readonly Color ColAmber      = Color.FromArgb(245, 158, 11);
 
     private readonly AppConfig _config = new();
     private readonly BotEngine _bot = new();
 
-    private CanvasAnalysisResult? _currentAnalysis;
+    private LiveGameState? _lastState;
     private IntPtr _lastGameHwnd = IntPtr.Zero;
+
+    // Hook tastiera globale WH_KEYBOARD_LL (funziona sempre anche da finestra nascosta e sopra giochi fullscreen)
+    private IntPtr _keyboardHookId = IntPtr.Zero;
+    private NativeMethods.LowLevelKeyboardProc? _keyboardProc;
+    private volatile bool _isWindowVisible = true;
+    private volatile bool _isRecordingKey;
+    private volatile bool _isClosing;
+    private long _lastHotkeyTick;
+
+    // Cached virtual keys per il callback ultra-rapido
+    private volatile int _vkStart  = (int)Keys.Oem5;
+    private volatile int _vkToggle = (int)Keys.N;
+    private volatile int _vkAuto   = (int)Keys.F1;
+    private volatile int _vkReset  = (int)Keys.F2;
+
+    // System Tray Icon & Single-Instance Wakeup Event (riapre l'app cliccando sull'icona!)
+    private NotifyIcon? _trayIcon;
+    private EventWaitHandle? _showWindowEvent;
+    private Thread? _wakeupThread;
+
+    // Stato delle 2 Mod In-Game (senza dnSpy e senza mai chiudere il gioco)
+    private bool _modNoErrorsEnabled;
+    private bool _modHighlighterEnabled;
+    private bool _hookReady;
+    private readonly System.Windows.Forms.Timer _liveSyncTimer = new();
 
     // Navigazione Pill
     private readonly Button _pillBot  = new();
@@ -201,13 +224,17 @@ internal sealed class MainForm : Form
     private readonly Panel _viewBot   = new();
     private readonly Panel _viewKeys  = new();
 
-    // Controlli Vista Bot
-    private readonly TextBox _txtGrid = new();
-    private readonly TextBox _txtColors = new();
+    // Telemetria Live 100% Automatica (sola lettura — niente input manuali!)
+    private readonly Label _lblGridVal   = new();
+    private readonly Label _lblColorsVal = new();
+    private readonly Label _lblPixelVal  = new();
+
+    // Controlli Vista Mod Menu
     private DarkDropdown _ddSpeed = null!;
-    private DarkDropdown _ddColorSwitch = null!;
     private Button _btnAutoCalib = null!;
     private Button _btnReset = null!;
+    private Button _btnModNoErrors = null!;
+    private Button _btnModHighlighter = null!;
     private readonly Label _lblStatusDot = new();
     private readonly Label _lblCalibStatus = new();
     private readonly Label _lblCoords = new();
@@ -232,7 +259,7 @@ internal sealed class MainForm : Form
         DoubleBuffered = true;
         KeyPreview = true;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 350);
+        ClientSize = new Size(276, 404);
         BackColor = ColBg;
         ForeColor = ColTextMain;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular);
@@ -242,22 +269,52 @@ internal sealed class MainForm : Form
         {
             try { Icon = new Icon(iconPath); } catch { }
         }
+        if (Icon == null && !string.IsNullOrEmpty(Environment.ProcessPath))
+        {
+            try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { }
+        }
 
         Rectangle workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         Location = new Point(Math.Max(20, workingArea.Right - Width - 20), 24);
 
+        string? managedDir = GameModPatcher.FindManagedDirectory();
+        GameModPatcher.GetCurrentModStates(managedDir, out _modNoErrorsEnabled, out _modHighlighterEnabled);
+        _hookReady = GameModPatcher.EnsureHookPreinstalledSilently(out _);
+
         BuildMinimalUi();
+        SetupTrayIcon();
+        StartSingleInstanceWakeupListener();
+        UpdateModButtonsVisuals();
+        RefreshLiveTelemetryUi(requestFresh: false);
+
+        _liveSyncTimer.Interval = 600;
+        _liveSyncTimer.Tick += (_, _) => OnLiveSyncTick();
+        _liveSyncTimer.Start();
 
         _bot.ProgressChanged += OnBotProgressChanged;
         _bot.Finished += OnBotFinished;
 
         HandleCreated += (_, _) => NativeMethods.EnableRoundedCorners(Handle);
-        Shown += (_, _) => RegisterAllHotkeys();
+        Shown += (_, _) =>
+        {
+            _isWindowVisible = true;
+            InstallGlobalKeyboardHook();
+        };
         KeyDown += OnFormKeyDown;
         FormClosing += (_, _) =>
         {
+            _isClosing = true;
+            _liveSyncTimer.Stop();
             _bot.Stop();
-            UnregisterAllHotkeys();
+            UninstallGlobalKeyboardHook();
+            try { _showWindowEvent?.Set(); } catch { }
+            try { _showWindowEvent?.Dispose(); } catch { }
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
         };
     }
 
@@ -330,7 +387,7 @@ internal sealed class MainForm : Form
 
         Controls.Add(header);
 
-        // ── PILL SWITCHER (Controlli | Scorciatoie) ───────────────────────────
+        // ── PILL SWITCHER (Mod Menu | Scorciatoie) ────────────────────────────
         var pillContainer = new Panel
         {
             Location = new Point(14, 41),
@@ -338,7 +395,7 @@ internal sealed class MainForm : Form
             BackColor = ColCard
         };
 
-        ConfigurePillButton(_pillBot, "✦  Controlli", new Point(3, 3), new Size(120, 24), active: true);
+        ConfigurePillButton(_pillBot, "✦  Mod Menu", new Point(3, 3), new Size(120, 24), active: true);
         _pillBot.Click += (_, _) => SwitchView(showBot: true);
 
         ConfigurePillButton(_pillKeys, "⌨  Scorciatoie", new Point(125, 3), new Size(120, 24), active: false);
@@ -348,49 +405,34 @@ internal sealed class MainForm : Form
         pillContainer.Controls.Add(_pillKeys);
         Controls.Add(pillContainer);
 
-        // ── VISTA 1: BOT & AUTOCALIBRAZIONE ───────────────────────────────────
+        // ── VISTA 1: TELEMETRIA AUTO, SNIPER MIRATO & MOD MENU ────────────────
         _viewBot.Location = new Point(14, 78);
-        _viewBot.Size = new Size(Width - 28, 226);
+        _viewBot.Size = new Size(Width - 28, 280);
         _viewBot.BackColor = ColBg;
 
-        // Riga 1: Griglia & Colori
-        _viewBot.Controls.Add(CreateMutedLabel("GRIGLIA (NxM)", new Point(2, 0), new Size(118, 14)));
-        _viewBot.Controls.Add(CreateMutedLabel("N. COLORI", new Point(130, 0), new Size(118, 14)));
+        // Riga 1: 3 Badge Telemetria Sola Lettura (Griglia, Colori, Dim. Pixel Quadrato)
+        _viewBot.Controls.Add(CreateTelemetryTile("GRIGLIA", _lblGridVal, "—", new Point(0, 0), new Size(78, 42)));
+        _viewBot.Controls.Add(CreateTelemetryTile("COLORI", _lblColorsVal, "—", new Point(85, 0), new Size(78, 42)));
+        _viewBot.Controls.Add(CreateTelemetryTile("PIXEL", _lblPixelVal, "—", new Point(170, 0), new Size(78, 42)));
 
-        var pnlGridWrap = CreateInputWrapper(new Point(0, 16), new Size(118, 28), _txtGrid, _config.Grid);
-        var pnlColWrap  = CreateInputWrapper(new Point(130, 16), new Size(118, 28), _txtColors, _config.Colors);
-        _viewBot.Controls.Add(pnlGridWrap);
-        _viewBot.Controls.Add(pnlColWrap);
-
-        // Riga 2: Velocità & Cambio Colore (Custom DarkDropdown)
-        _viewBot.Controls.Add(CreateMutedLabel("VELOCITÀ", new Point(2, 52), new Size(118, 14)));
-        _viewBot.Controls.Add(CreateMutedLabel("CAMBIO COLORE", new Point(130, 52), new Size(118, 14)));
+        // Riga 2: Velocità (full width — cambio colore sempre automatico)
+        _viewBot.Controls.Add(CreateMutedLabel("VELOCITÀ", new Point(2, 50), new Size(244, 14)));
 
         _ddSpeed = new DarkDropdown(new[]
         {
-            "0.50x (Lento)", "0.75x", "1.0x (Originale)", "1.25x", "1.50x", "2.0x", "3.0x (Max)"
+            "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x"
         }, _config.Speed)
         {
-            Location = new Point(0, 68),
-            Size = new Size(118, 28)
+            Location = new Point(0, 66),
+            Size = new Size(248, 28)
         };
         _viewBot.Controls.Add(_ddSpeed);
 
-        _ddColorSwitch = new DarkDropdown(new[]
-        {
-            "Auto (Gioco)", "Rotellina Giù", "Rotellina Su", "Freccia Destra"
-        }, _config.ColorSwitch)
-        {
-            Location = new Point(130, 68),
-            Size = new Size(118, 28)
-        };
-        _viewBot.Controls.Add(_ddColorSwitch);
-
-        // Card Stato Calibrazione + Pulsanti Rapidi (F1 e F2)
+        // Card Stato Calibrazione + Pulsanti Rapidi
         var statusCard = new Panel
         {
-            Location = new Point(0, 106),
-            Size = new Size(248, 68),
+            Location = new Point(0, 102),
+            Size = new Size(248, 66),
             BackColor = ColCard
         };
         statusCard.Paint += (_, e) =>
@@ -402,77 +444,83 @@ internal sealed class MainForm : Form
         _lblStatusDot.Text = "●";
         _lblStatusDot.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
         _lblStatusDot.ForeColor = ColAmber;
-        _lblStatusDot.Location = new Point(8, 7);
+        _lblStatusDot.Location = new Point(8, 6);
         _lblStatusDot.Size = new Size(16, 16);
         statusCard.Controls.Add(_lblStatusDot);
 
-        _lblCalibStatus.Text = "Pronto (AutoCalibra all'avvio)";
+        _lblCalibStatus.Text = "In attesa di un disegno...";
         _lblCalibStatus.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
         _lblCalibStatus.ForeColor = ColTextMain;
-        _lblCalibStatus.Location = new Point(25, 7);
+        _lblCalibStatus.Location = new Point(25, 6);
         _lblCalibStatus.Size = new Size(216, 16);
         statusCard.Controls.Add(_lblCalibStatus);
 
-        _lblCoords.Text = "Rilevamento sagoma CV automatico";
-        _lblCoords.Font = new Font("Segoe UI", 7.5f);
+        _lblCoords.Text = "Pronto";
+        _lblCoords.Font = new Font("Segoe UI", 7.4f);
         _lblCoords.ForeColor = ColTextMuted;
-        _lblCoords.Location = new Point(25, 23);
+        _lblCoords.Location = new Point(25, 22);
         _lblCoords.Size = new Size(216, 14);
         statusCard.Controls.Add(_lblCoords);
 
-        _btnAutoCalib = CreateFlatButton($"✦  AutoCalibra ({_config.HK_Auto})", new Point(8, 40), new Size(150, 22), ColSecondary, ColBorder);
+        _btnAutoCalib = CreateFlatButton("✦  AutoCalibra", new Point(8, 39), new Size(150, 22), ColSecondary, ColBorder);
         _btnAutoCalib.Font = new Font("Segoe UI", 7.75f, FontStyle.Bold);
         _btnAutoCalib.Click += (_, _) => RunAutoCalibrate(hideWindow: true);
         statusCard.Controls.Add(_btnAutoCalib);
 
-        _btnReset = CreateFlatButton($"↺  Reset ({_config.HK_Reset})", new Point(164, 40), new Size(76, 22), ColSecondary, ColBorder);
+        _btnReset = CreateFlatButton("↺  Reset", new Point(164, 39), new Size(76, 22), ColSecondary, ColBorder);
         _btnReset.Font = new Font("Segoe UI", 7.75f, FontStyle.Bold);
         _btnReset.Click += (_, _) => ResetCalibration();
         statusCard.Controls.Add(_btnReset);
 
         _viewBot.Controls.Add(statusCard);
 
+        // ── SEZIONE MOD IN-GAME ───────────────────────────────────────────────
+        _viewBot.Controls.Add(CreateMutedLabel("MOD IN-GAME", new Point(2, 175), new Size(244, 14)));
+
+        _btnModNoErrors = CreateFlatButton("○ No-Errori: OFF", new Point(0, 192), new Size(120, 28), ColInput, ColSecondary);
+        _btnModNoErrors.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
+        _btnModNoErrors.FlatAppearance.BorderSize = 1;
+        _btnModNoErrors.FlatAppearance.BorderColor = ColBorder;
+        _btnModNoErrors.Click += (_, _) => ToggleModNoErrors();
+        _viewBot.Controls.Add(_btnModNoErrors);
+
+        _btnModHighlighter = CreateFlatButton("○ Evidenzia: OFF", new Point(128, 192), new Size(120, 28), ColInput, ColSecondary);
+        _btnModHighlighter.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
+        _btnModHighlighter.FlatAppearance.BorderSize = 1;
+        _btnModHighlighter.FlatAppearance.BorderColor = ColBorder;
+        _btnModHighlighter.Click += (_, _) => ToggleModHighlighter();
+        _viewBot.Controls.Add(_btnModHighlighter);
+
         // Pulsante Primario AVVIA
-        var btnStart = CreateFlatButton("▶   AVVIA COLORAZIONE", new Point(0, 184), new Size(248, 36), ColAccent, ColAccentHov);
-        btnStart.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold);
+        var btnStart = CreateFlatButton("▶   AVVIA", new Point(0, 232), new Size(248, 38), ColAccent, ColAccentHov);
+        btnStart.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
         btnStart.Click += (_, _) => ToggleStartStop();
         _viewBot.Controls.Add(btnStart);
 
         Controls.Add(_viewBot);
 
-        // ── VISTA 2: 4 SCORCIATOIE INTERATTIVE (F1 / F2 / \ / N) ──────────────
+        // ── VISTA 2: SCORCIATOIE ──────────────────────────────────────────────
         _viewKeys.Location = new Point(14, 78);
-        _viewKeys.Size = new Size(Width - 28, 226);
+        _viewKeys.Size = new Size(Width - 28, 280);
         _viewKeys.BackColor = ColBg;
         _viewKeys.Visible = false;
 
-        _viewKeys.Controls.Add(CreateMutedLabel("CLICCA SUL TASTO E PREMI UNA SCORCIATOIA", new Point(2, 0), new Size(244, 14)));
+        _viewKeys.Controls.Add(CreateMutedLabel("SCORCIATOIE", new Point(2, 0), new Size(244, 14)));
 
-        AddKeyRecorderRow(_viewKeys, "1. AutoCalibra CV",     _btnKeyAuto,   _config.HK_Auto,      y: 20);
-        AddKeyRecorderRow(_viewKeys, "2. Reset Calibrazione", _btnKeyReset,  _config.HK_Reset,     y: 54);
-        AddKeyRecorderRow(_viewKeys, "Avvia / Ferma Bot",     _btnKeyStart,  _config.HK_Start,     y: 88);
-        AddKeyRecorderRow(_viewKeys, "Mostra / Nascondi App", _btnKeyToggle, _config.HK_ToggleGui, y: 122);
+        AddKeyRecorderRow(_viewKeys, "AutoCalibra",       _btnKeyAuto,   _config.HK_Auto,      y: 24);
+        AddKeyRecorderRow(_viewKeys, "Reset",             _btnKeyReset,  _config.HK_Reset,     y: 62);
+        AddKeyRecorderRow(_viewKeys, "Avvia / Ferma",     _btnKeyStart,  _config.HK_Start,     y: 100);
+        AddKeyRecorderRow(_viewKeys, "Mostra / Nascondi", _btnKeyToggle, _config.HK_ToggleGui, y: 138);
 
-        var btnSaveKeys = CreateFlatButton("✓   SALVA SCORCIATOIE", new Point(0, 162), new Size(248, 34), ColAccent, ColAccentHov);
+        var btnSaveKeys = CreateFlatButton("✓   SALVA", new Point(0, 186), new Size(248, 36), ColAccent, ColAccentHov);
         btnSaveKeys.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
         btnSaveKeys.Click += (_, _) => SaveAndApplyHotkeys();
         _viewKeys.Controls.Add(btnSaveKeys);
 
-        var lblKeyHint = new Label
-        {
-            Text = "Da nascosta sono attivi solo Avvia (\\) e Mostra (N)",
-            Font = new Font("Segoe UI", 7.4f),
-            ForeColor = ColTextMuted,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(0, 202),
-            Size = new Size(248, 16)
-        };
-        _viewKeys.Controls.Add(lblKeyHint);
-
         Controls.Add(_viewKeys);
 
         // ── FOOTER: PROGRESS BAR SLIM & STATUS ────────────────────────────────
-        _progressTrack.Location = new Point(14, 312);
+        _progressTrack.Location = new Point(14, 366);
         _progressTrack.Size = new Size(248, 5);
         _progressTrack.BackColor = ColCard;
 
@@ -486,26 +534,161 @@ internal sealed class MainForm : Form
         _lblProgress.Font = new Font("Segoe UI", 7.75f);
         _lblProgress.ForeColor = ColTextMuted;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(14, 322);
+        _lblProgress.Location = new Point(14, 376);
         _lblProgress.Size = new Size(248, 16);
         Controls.Add(_lblProgress);
     }
 
+    private static Panel CreateTelemetryTile(string caption, Label valLabel, string initialVal, Point loc, Size size)
+    {
+        var tile = new Panel
+        {
+            Location = loc,
+            Size = size,
+            BackColor = ColCard
+        };
+        tile.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ColBorder, 1f);
+            e.Graphics.DrawRectangle(pen, 0, 0, tile.Width - 1, tile.Height - 1);
+        };
+
+        var lblCap = new Label
+        {
+            Text = caption,
+            Font = new Font("Segoe UI", 6.75f, FontStyle.Bold),
+            ForeColor = ColTextMuted,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Location = new Point(2, 4),
+            Size = new Size(size.Width - 4, 13)
+        };
+        tile.Controls.Add(lblCap);
+
+        valLabel.Text = initialVal;
+        valLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        valLabel.ForeColor = ColTextMain;
+        valLabel.TextAlign = ContentAlignment.MiddleCenter;
+        valLabel.Location = new Point(2, 18);
+        valLabel.Size = new Size(size.Width - 4, 19);
+        tile.Controls.Add(valLabel);
+
+        return tile;
+    }
+
+    private void OnLiveSyncTick()
+    {
+        if (_bot.IsRunning)
+            return;
+
+        if (!_hookReady)
+        {
+            _hookReady = GameModPatcher.EnsureHookPreinstalledSilently(out string hookStatus);
+            if (_hookReady && !string.IsNullOrEmpty(hookStatus))
+            {
+                _lblProgress.Text = hookStatus;
+            }
+        }
+
+        RefreshLiveTelemetryUi(requestFresh: false);
+    }
+
+    private bool RefreshLiveTelemetryUi(bool requestFresh)
+    {
+        LiveGameState? state;
+        bool ok = requestFresh
+            ? GameModPatcher.RequestAndReadLiveState(out state, timeoutMs: 200)
+            : GameModPatcher.TryReadLiveGameState(out state);
+
+        if (!ok || state == null)
+            return false;
+
+        _lastState = state;
+        _lblGridVal.Text   = $"{state.Cols}×{state.Rows}";
+        _lblColorsVal.Text = $"{state.RemainingColors}/{state.TotalColors}";
+
+        IntPtr gameHwnd = NativeMethods.FindGameWindow();
+        if (gameHwnd != IntPtr.Zero && NativeMethods.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
+        {
+            _lastGameHwnd = gameHwnd;
+            double pw = state.GetPixelSquareWidth(clientRect);
+            double ph = state.GetPixelSquareHeight(clientRect);
+            _lblPixelVal.Text = $"{pw.ToString("0.0", CultureInfo.InvariantCulture)}px";
+
+            _lblStatusDot.ForeColor = ColEmerald;
+            _lblCalibStatus.Text = state.SelectedColorId > 0
+                ? $"Colore #{state.SelectedColorId} • {state.TargetCells.Count} pixel"
+                : $"Livello {state.Cols}×{state.Rows}";
+            _lblCoords.Text = $"Pixel: {pw.ToString("0.0", CultureInfo.InvariantCulture)}×{ph.ToString("0.0", CultureInfo.InvariantCulture)} px";
+        }
+        else
+        {
+            _lblPixelVal.Text = "auto";
+            _lblStatusDot.ForeColor = ColEmerald;
+            _lblCalibStatus.Text = $"Livello {state.Cols}×{state.Rows}";
+            _lblCoords.Text = $"Colori rimasti: {state.RemainingColors}/{state.TotalColors}";
+        }
+
+        return true;
+    }
+
+    private void UpdateModButtonsVisuals()
+    {
+        if (_btnModNoErrors != null)
+        {
+            _btnModNoErrors.Text = _modNoErrorsEnabled ? "● No-Errori: ON" : "○ No-Errori: OFF";
+            _btnModNoErrors.BackColor = _modNoErrorsEnabled ? ColEmeraldBg : ColInput;
+            _btnModNoErrors.ForeColor = _modNoErrorsEnabled ? ColEmerald : ColTextMuted;
+            _btnModNoErrors.FlatAppearance.BorderColor = _modNoErrorsEnabled ? ColEmerald : ColBorder;
+        }
+
+        if (_btnModHighlighter != null)
+        {
+            _btnModHighlighter.Text = _modHighlighterEnabled ? "● Evidenzia: ON" : "○ Evidenzia: OFF";
+            _btnModHighlighter.BackColor = _modHighlighterEnabled ? ColEmeraldBg : ColInput;
+            _btnModHighlighter.ForeColor = _modHighlighterEnabled ? ColEmerald : ColTextMuted;
+            _btnModHighlighter.FlatAppearance.BorderColor = _modHighlighterEnabled ? ColEmerald : ColBorder;
+        }
+    }
+
+    private void ToggleModNoErrors()
+    {
+        _modNoErrorsEnabled = !_modNoErrorsEnabled;
+        ApplyInGameMods();
+    }
+
+    private void ToggleModHighlighter()
+    {
+        _modHighlighterEnabled = !_modHighlighterEnabled;
+        ApplyInGameMods();
+    }
+
+    private void ApplyInGameMods()
+    {
+        UpdateModButtonsVisuals();
+        if (GameModPatcher.SetModStates(_modNoErrorsEnabled, _modHighlighterEnabled, out string msg))
+        {
+            Console.Beep(1300, 80);
+            _lblProgress.Text = msg;
+        }
+        else
+        {
+            SystemSounds.Hand.Play();
+            _lblProgress.Text = msg;
+        }
+    }
+
     private void UpdateFooterStatusText()
     {
-        _lblProgress.Text = $"Premi {_config.HK_Start} per avviare  •  {_config.HK_ToggleGui} nasconde  •  ESC stop";
-        if (_btnAutoCalib != null)
-            _btnAutoCalib.Text = $"✦  AutoCalibra ({_config.HK_Auto})";
-        if (_btnReset != null)
-            _btnReset.Text = $"↺  Reset ({_config.HK_Reset})";
+        _lblProgress.Text = $"{_config.HK_Start} Avvia  •  {_config.HK_ToggleGui} Nascondi  •  ESC Stop";
     }
 
     private void SwitchView(bool showBot)
     {
         _recordingButton = null;
+        _isRecordingKey = false;
         _viewBot.Visible = showBot;
         _viewKeys.Visible = !showBot;
-        ConfigurePillButton(_pillBot,  "✦  Controlli",   _pillBot.Location,  _pillBot.Size,  active: showBot);
+        ConfigurePillButton(_pillBot,  "✦  Mod Menu",    _pillBot.Location,  _pillBot.Size,  active: showBot);
         ConfigurePillButton(_pillKeys, "⌨  Scorciatoie", _pillKeys.Location, _pillKeys.Size, active: !showBot);
     }
 
@@ -557,32 +740,6 @@ internal sealed class MainForm : Form
         };
     }
 
-    private static Panel CreateInputWrapper(Point loc, Size size, TextBox txt, string initialValue)
-    {
-        var wrap = new Panel
-        {
-            Location = loc,
-            Size = size,
-            BackColor = ColInput
-        };
-        wrap.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ColBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, wrap.Width - 1, wrap.Height - 1);
-        };
-
-        txt.Text = initialValue;
-        txt.BorderStyle = BorderStyle.None;
-        txt.BackColor = ColInput;
-        txt.ForeColor = ColTextMain;
-        txt.Font = new Font("Segoe UI", 9.25f, FontStyle.Bold);
-        txt.TextAlign = HorizontalAlignment.Center;
-        txt.Location = new Point(6, 5);
-        txt.Size = new Size(size.Width - 12, 18);
-        wrap.Controls.Add(txt);
-        return wrap;
-    }
-
     private static Button CreateFlatButton(string text, Point loc, Size size, Color bg, Color hover)
     {
         var btn = new Button
@@ -625,6 +782,7 @@ internal sealed class MainForm : Form
         keyBtn.Click += (_, _) =>
         {
             _recordingButton = keyBtn;
+            _isRecordingKey = true;
             keyBtn.Text = "Premi tasto...";
             keyBtn.BackColor = ColAccent;
             keyBtn.ForeColor = Color.White;
@@ -664,6 +822,7 @@ internal sealed class MainForm : Form
         _recordingButton.BackColor = ColInput;
         _recordingButton.ForeColor = ColAccentHov;
         _recordingButton = null;
+        _isRecordingKey = false;
     }
 
     private void SetProgressPercent(int pct)
@@ -674,10 +833,7 @@ internal sealed class MainForm : Form
 
     private void SyncConfigFromUi()
     {
-        _config.Grid        = _txtGrid.Text.Trim();
-        _config.Colors      = _txtColors.Text.Trim();
-        _config.Speed       = string.IsNullOrEmpty(_ddSpeed.SelectedItem) ? "1.0x (Originale)" : _ddSpeed.SelectedItem;
-        _config.ColorSwitch = string.IsNullOrEmpty(_ddColorSwitch.SelectedItem) ? "Auto (Gioco)" : _ddColorSwitch.SelectedItem;
+        _config.Speed = string.IsNullOrEmpty(_ddSpeed.SelectedItem) ? "1.0x" : _ddSpeed.SelectedItem;
 
         if (!string.IsNullOrWhiteSpace(_btnKeyAuto.Text) && !_btnKeyAuto.Text.StartsWith("Premi"))
             _config.HK_Auto = _btnKeyAuto.Text.Trim().ToUpperInvariant();
@@ -689,67 +845,177 @@ internal sealed class MainForm : Form
             _config.HK_ToggleGui = _btnKeyToggle.Text.Trim().ToUpperInvariant();
     }
 
-    /// <summary>
-    /// Registra le hotkey globali.
-    /// Quando la finestra è NASCOSTA (!Visible), disabilita completamente F1 (AutoCalibra) e F2 (Reset),
-    /// lasciando attivi ESCLUSIVAMENTE il tasto per mostrare la finestra (N) e il tasto di avvio (\) + ESC.
-    /// </summary>
-    private void RegisterAllHotkeys()
+    private void SetupTrayIcon()
     {
-        UnregisterAllHotkeys();
+        var trayMenu = new ContextMenuStrip();
+        var itemToggle = new ToolStripMenuItem("Mostra / Nascondi");
+        itemToggle.Click += (_, _) => ToggleGuiVisibility();
 
-        Keys kStart  = AppConfig.ParseKey(_config.HK_Start,     Keys.Oem5);
-        Keys kToggle = AppConfig.ParseKey(_config.HK_ToggleGui, Keys.N);
+        var itemStart = new ToolStripMenuItem("Avvia / Ferma");
+        itemStart.Click += (_, _) => ToggleStartStop();
 
-        NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_STARTSTOP,  0, (uint)kStart);
-        if (kStart == Keys.Oem5)
+        var itemExit = new ToolStripMenuItem("Esci");
+        itemExit.Click += (_, _) => Close();
+
+        trayMenu.Items.Add(itemToggle);
+        trayMenu.Items.Add(itemStart);
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add(itemExit);
+
+        _trayIcon = new NotifyIcon
         {
-            // Supporta anche il secondo codice backslash ISO sulle tastiere italiane
-            NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_STARTSTOP_ALT, 0, (uint)Keys.OemBackslash);
+            Icon = Icon ?? SystemIcons.Application,
+            Text = AppConfig.AppTitle,
+            ContextMenuStrip = trayMenu,
+            Visible = true
+        };
+        _trayIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                ShowAppWindow();
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowAppWindow();
+    }
+
+    private void StartSingleInstanceWakeupListener()
+    {
+        try
+        {
+            _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowWindowEventName);
+            _wakeupThread = new Thread(() =>
+            {
+                while (!_isClosing)
+                {
+                    try
+                    {
+                        if (_showWindowEvent != null && _showWindowEvent.WaitOne())
+                        {
+                            if (_isClosing) break;
+                            if (IsHandleCreated && !IsDisposed)
+                                BeginInvoke(new Action(ShowAppWindow));
+                        }
+                    }
+                    catch
+                    {
+                        break;
+                    }
+                }
+            })
+            {
+                IsBackground = true
+            };
+            _wakeupThread.Start();
         }
+        catch { }
+    }
 
-        NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_TOGGLE_GUI, 0, (uint)kToggle);
-        NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_EMERGENCY,  0, (uint)Keys.Escape);
+    private void UpdateCachedVirtualKeys()
+    {
+        _vkStart  = (int)AppConfig.ParseKey(_config.HK_Start,     Keys.Oem5);
+        _vkToggle = (int)AppConfig.ParseKey(_config.HK_ToggleGui, Keys.N);
+        _vkAuto   = (int)AppConfig.ParseKey(_config.HK_Auto,      Keys.F1);
+        _vkReset  = (int)AppConfig.ParseKey(_config.HK_Reset,     Keys.F2);
+    }
 
-        // Registra F1 (AutoCalibra) e F2 (Reset) SOLO quando la finestra è visibile!
-        if (Visible)
+    private void InstallGlobalKeyboardHook()
+    {
+        UpdateCachedVirtualKeys();
+        if (_keyboardHookId != IntPtr.Zero)
+            return;
+
+        _keyboardProc = KeyboardHookCallback;
+        using Process curProc = Process.GetCurrentProcess();
+        using ProcessModule? curMod = curProc.MainModule;
+        IntPtr hMod = NativeMethods.GetModuleHandle(curMod?.ModuleName);
+        _keyboardHookId = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyboardProc, hMod, 0);
+        if (_keyboardHookId == IntPtr.Zero)
+            _keyboardHookId = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyboardProc, IntPtr.Zero, 0);
+    }
+
+    private void UninstallGlobalKeyboardHook()
+    {
+        if (_keyboardHookId != IntPtr.Zero)
         {
-            Keys kAuto  = AppConfig.ParseKey(_config.HK_Auto,  Keys.F1);
-            Keys kReset = AppConfig.ParseKey(_config.HK_Reset, Keys.F2);
-            NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_AUTOCALIB, 0, (uint)kAuto);
-            NativeMethods.RegisterHotKey(Handle, HOTKEY_ID_RESET,     0, (uint)kReset);
+            NativeMethods.UnhookWindowsHookEx(_keyboardHookId);
+            _keyboardHookId = IntPtr.Zero;
         }
     }
 
-    private void UnregisterAllHotkeys()
+    private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_TOGGLE_GUI);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_EMERGENCY);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_AUTOCALIB);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_RESET);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_STARTSTOP);
-        NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID_STARTSTOP_ALT);
+        if (nCode >= 0 && !_isRecordingKey && !_isClosing && IsHandleCreated && !IsDisposed &&
+            (wParam == (IntPtr)NativeMethods.WM_KEYDOWN || wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN))
+        {
+            int vk = Marshal.ReadInt32(lParam);
+
+            // Debounce 140ms per evitare doppi trigger tenendo premuto il tasto
+            long now = Environment.TickCount64;
+            bool isToggle = (vk == _vkToggle);
+            bool isStart  = (vk == _vkStart) || (_vkStart == (int)Keys.Oem5 && vk == (int)Keys.OemBackslash);
+            bool isEsc    = (vk == (int)Keys.Escape);
+            bool isAuto   = (vk == _vkAuto);
+            bool isReset  = (vk == _vkReset);
+
+            if (isEsc && _bot.IsRunning)
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    _bot.Stop();
+                    SetProgressPercent(0);
+                    _lblProgress.Text = "🛑 Stop di emergenza (ESC)";
+                    ShowAppWindow();
+                }));
+            }
+            else if (isToggle && (now - _lastHotkeyTick > 140))
+            {
+                _lastHotkeyTick = now;
+                BeginInvoke(new Action(ToggleGuiVisibility));
+            }
+            else if (isStart && (now - _lastHotkeyTick > 140))
+            {
+                _lastHotkeyTick = now;
+                BeginInvoke(new Action(ToggleStartStop));
+            }
+            else if (_isWindowVisible && isAuto && (now - _lastHotkeyTick > 140))
+            {
+                _lastHotkeyTick = now;
+                BeginInvoke(new Action(() => RunAutoCalibrate(hideWindow: true)));
+            }
+            else if (_isWindowVisible && isReset && (now - _lastHotkeyTick > 140))
+            {
+                _lastHotkeyTick = now;
+                BeginInvoke(new Action(ResetCalibration));
+            }
+        }
+
+        return NativeMethods.CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
     }
 
     private void HideAppWindow()
     {
         if (Visible)
         {
+            _isWindowVisible = false;
             Hide();
-            // Disattiva F1 e F2 mentre l'app è nascosta, lasciando attivi solo Mostra (N) e Avvia (\)
-            RegisterAllHotkeys();
         }
     }
 
     private void ShowAppWindow()
     {
+        _isWindowVisible = true;
         if (!Visible)
-        {
             Show();
-            BringToFront();
-            // Riattiva F1 e F2 quando l'app torna visibile
-            RegisterAllHotkeys();
-        }
+
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Normal;
+
+        NativeMethods.ShowWindow(Handle, NativeMethods.SW_RESTORE);
+        TopMost = false;
+        TopMost = true;
+        Activate();
+        BringToFront();
+        NativeMethods.SetForegroundWindow(Handle);
+        RefreshLiveTelemetryUi(requestFresh: false);
     }
 
     private void ToggleGuiVisibility()
@@ -767,7 +1033,7 @@ internal sealed class MainForm : Form
     {
         SyncConfigFromUi();
         _config.SaveAll();
-        RegisterAllHotkeys();
+        UpdateCachedVirtualKeys();
         UpdateFooterStatusText();
         SystemSounds.Beep.Play();
         SwitchView(showBot: true);
@@ -775,14 +1041,16 @@ internal sealed class MainForm : Form
 
     private void ResetCalibration()
     {
-        // Consentito solo quando la finestra è visibile e il bot è fermo
         if (_bot.IsRunning || !Visible)
             return;
 
-        _currentAnalysis = null;
+        _lastState = null;
+        _lblGridVal.Text   = "—";
+        _lblColorsVal.Text = "—";
+        _lblPixelVal.Text  = "—";
         _lblStatusDot.ForeColor = ColAmber;
         _lblCalibStatus.Text = "Calibrazione resettata";
-        _lblCoords.Text = $"Premi {_config.HK_Auto} o Avvia per ricalibrare";
+        _lblCoords.Text = "Pronto";
         SystemSounds.Beep.Play();
     }
 
@@ -792,14 +1060,6 @@ internal sealed class MainForm : Form
             return false;
 
         SyncConfigFromUi();
-        if (!AppConfig.TryParseGrid(_config.Grid, out int cols, out int rows))
-        {
-            SystemSounds.Hand.Play();
-            _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
-            _lblCalibStatus.Text = "Formato Griglia non valido (es. 100x100)";
-            ShowAppWindow();
-            return false;
-        }
 
         if (hideWindow && Visible)
         {
@@ -818,24 +1078,16 @@ internal sealed class MainForm : Form
 
         _lastGameHwnd = gameHwnd;
         NativeMethods.SetForegroundWindow(gameHwnd);
-        System.Threading.Thread.Sleep(90);
+        System.Threading.Thread.Sleep(70);
 
-        if (!VisionEngine.TryAnalyzeCanvas(gameHwnd, cols, rows, out CanvasAnalysisResult? res, out string err) || res == null)
+        if (!RefreshLiveTelemetryUi(requestFresh: true) || _lastState == null)
         {
             SystemSounds.Hand.Play();
             _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
-            _lblCalibStatus.Text = err;
+            _lblCalibStatus.Text = "Apri un disegno nel gioco prima di calibrare";
             ShowAppWindow();
             return false;
         }
-
-        _currentAnalysis = res;
-        int totalCells = cols * rows;
-        int pctShape = (int)Math.Round(100.0 * res.TotalDrawableCells / Math.Max(1, totalCells));
-
-        _lblStatusDot.ForeColor = ColEmerald;
-        _lblCalibStatus.Text = $"Calibrato: {res.CanvasScreenBounds.Width}×{res.CanvasScreenBounds.Height}px ({pctShape}% attivo)";
-        _lblCoords.Text = $"[{res.FirstCellCenter.X},{res.FirstCellCenter.Y}] → [{res.LastCellCenter.X},{res.LastCellCenter.Y}]";
 
         Console.Beep(1200, 90);
         Console.Beep(1600, 140);
@@ -851,20 +1103,13 @@ internal sealed class MainForm : Form
         {
             _bot.Stop();
             SetProgressPercent(0);
-            _lblProgress.Text = $"🛑 Fermato (Premi {_config.HK_ToggleGui} per il pannello)";
+            _lblProgress.Text = "🛑 Fermato";
             Console.Beep(400, 140);
-            return;
-        }
-
-        SyncConfigFromUi();
-        if (!int.TryParse(_config.Colors, out int numColors) || numColors < 1)
-        {
-            SystemSounds.Hand.Play();
-            _lblProgress.Text = "❌ Inserisci un N. Colori valido (>= 1)";
             ShowAppWindow();
             return;
         }
 
+        SyncConfigFromUi();
         _config.SaveSettingsOnly();
 
         if (Visible)
@@ -872,16 +1117,17 @@ internal sealed class MainForm : Form
             HideAppWindow();
         }
 
-        // Se era già stato autocalibrato prima che la finestra si nascondesse, usa la calibrazione pronta;
-        // altrimenti esegue l'autocalibrazione automatica prima di partire.
-        if (_currentAnalysis == null)
+        IntPtr gameHwnd = NativeMethods.FindGameWindow();
+        if (gameHwnd == IntPtr.Zero)
         {
-            if (!RunAutoCalibrate(hideWindow: true) || _currentAnalysis == null)
-                return;
+            SystemSounds.Hand.Play();
+            _lblProgress.Text = "❌ Apri Coloring Pixels prima di avviare!";
+            ShowAppWindow();
+            return;
         }
 
-        Keys startKey = AppConfig.ParseKey(_config.HK_Start, Keys.Oem5);
-        _bot.Start(_currentAnalysis, _lastGameHwnd, numColors, _config.Speed, _config.ColorSwitch, startKey);
+        _lastGameHwnd = gameHwnd;
+        _bot.StartTargeted(_lastGameHwnd, _config.Speed);
     }
 
     private void OnBotProgressChanged(int currentColor, int totalColors, string statusText)
@@ -907,48 +1153,14 @@ internal sealed class MainForm : Form
 
         SetProgressPercent(completed ? 100 : 0);
         _lblProgress.Text = completed
-            ? $"✅ Completato! ({_config.HK_ToggleGui} per il pannello)"
+            ? $"✅ Disegno completato al 100%!"
             : message;
         if (completed)
             Console.Beep(1500, 260);
         else
             Console.Beep(350, 200);
-    }
 
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == NativeMethods.WM_HOTKEY)
-        {
-            int id = m.WParam.ToInt32();
-            switch (id)
-            {
-                case HOTKEY_ID_TOGGLE_GUI:
-                    ToggleGuiVisibility();
-                    return;
-                case HOTKEY_ID_EMERGENCY:
-                    if (_bot.IsRunning)
-                    {
-                        _bot.Stop();
-                        SetProgressPercent(0);
-                        _lblProgress.Text = "🛑 Stop di emergenza (ESC)";
-                    }
-                    return;
-                case HOTKEY_ID_STARTSTOP:
-                case HOTKEY_ID_STARTSTOP_ALT:
-                    ToggleStartStop();
-                    return;
-                case HOTKEY_ID_AUTOCALIB:
-                    // Consentito SOLO quando l'app non è nascosta
-                    if (Visible)
-                        RunAutoCalibrate(hideWindow: true);
-                    return;
-                case HOTKEY_ID_RESET:
-                    // Consentito SOLO quando l'app non è nascosta
-                    if (Visible)
-                        ResetCalibration();
-                    return;
-            }
-        }
-        base.WndProc(ref m);
+        // Riapre automaticamente il pannello a fine lavoro o in caso di errore così è subito pronto
+        ShowAppWindow();
     }
 }

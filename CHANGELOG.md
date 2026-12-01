@@ -8,6 +8,44 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.4.3] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.3.md)
+
+### Changed
+- **Rimozione `CAMBIO COLORE` (Sempre Automatico)**: eliminata la tendina manuale `CAMBIO COLORE` (`src/MainForm.cs`, `src/BotEngine.cs`, `src/AppConfig.cs`); il bot utilizza sempre il cambio colore automatico e il selettore `VELOCITÀ` si estende ora a tutta larghezza.
+- **Pulizia Minimalista Titoli ed Etichette UI**: rimossi tutti i commenti superflui tra parentesi e i testi ridondanti dai titoli e dai pulsanti (`MOD IN-GAME`, `AVVIA`, `SCORCIATOIE`, velocità pulite `0.50x`–`3.0x`, pulsanti essenziali `AutoCalibra`/`Reset`/`SALVA` e menu Tray compatto).
+
+---
+
+## [26.4.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.2.md)
+
+### Fixed
+- **Fix Riapertura PixelBot da Stato Nascosto (`src/MainForm.cs`, `src/Program.cs`, `src/NativeMethods.cs`)**:
+  - Sostituito `RegisterHotKey` con **Hook Tastiera Globale `WH_KEYBOARD_LL`** così che **`N`**, **`\`** ed **`ESC`** funzionino sempre in modo affidabile anche quando la finestra è nascosta sopra *Coloring Pixels* in fullscreen (mantenendo `F1`/`F2` bloccati da nascosta).
+  - Aggiunto **Wakeup Single-Instance (`EventWaitHandle`)**: cliccando sull'icona di PixelBot mentre è già in esecuzione nascosto, la finestra viene subito riportata in primo piano.
+  - Aggiunta **Icona System Tray (`NotifyIcon`)** nell'area di notifica Windows con click per riaprire e menu contestuale rapido.
+  - **Riapertura automatica (`ShowAppWindow`)** al completamento del disegno (100%) o allo stop di emergenza, con ripristino forzato `SW_RESTORE` + `TopMost` + `SetForegroundWindow`.
+
+---
+
+## [26.4.1] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.1.md)
+
+### Fixed
+- **Fix `InvalidProgramException` in `ClickTest::PB_ExportFullState` (`src/GameModPatcher.cs`)**: rimossa l'istruzione `ldloc.3` duplicata che impediva il caricamento del disegno in Unity (`???` sulla tavolozza) e aggiunta riparazione automatica in-place (`PB_HookV31`) con verifica completa dello stack IL su tutti i metodi patchati.
+
+---
+
+## [26.4.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.0.md) • [Guida Modding](docs/MODDING.md)
+
+### Added
+- **Major #4 — Mod Menu Live, Calibrazione Pixel-Perfect & Colorazione Mirata (Zero Onde)**:
+  - **Motore Sniper Mirato (`src/BotEngine.cs`)**: colora **solo e soltanto le celle del colore attualmente selezionato** (zero onde sull'intero disegno!), raggruppando i pixel adiacenti dello stesso numero in micro-segmenti e cliccando esattamente al centro di ogni pixel quadrato isolato.
+  - **Calibrazione Esatta Camera Unity (`src/GameModPatcher.cs` Hook v3 via `Mono.Cecil`)**: inverte matematicamente `ClickTest::CastRay` (`GridLayout.CellToWorld` + `Camera.main.WorldToScreenPoint`) per calcolare la dimensione esatta del pixel quadrato e le coordinate schermo di ogni cella su qualsiasi zoom, pan, DPI o forma irregolare.
+  - **Telemetria 100% Automatica in GUI (`src/MainForm.cs`)**: rimossi i campi modificabili di `Griglia` e `N. Colori`, sostituiti da 3 badge live in sola lettura (`GRIGLIA`, `COLORI`, `PIXEL`).
+  - **2 Mod In-Game Live (Senza dnSpy e Zero Chiusure del Gioco)**: pulsanti toggle **`● No-Errori: ON/OFF`** e **`● Evidenzia: ON/OFF`** con pre-installazione silenziosa dell'hook a gioco chiuso e controllo istantaneo in tempo reale.
+  - Aggiunto [docs/MODDING.md](docs/MODDING.md) con la guida tecnica completa alle modifiche su `ClickTest`.
+
+---
+
 ## [26.3.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.3.2.md)
 
 ### Changed

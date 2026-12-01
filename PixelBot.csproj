@@ -11,9 +11,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>PixelBot</AssemblyName>
     <RootNamespace>PixelBot</RootNamespace>
-    <Version>26.3.2</Version>
-    <FileVersion>26.3.2.0</FileVersion>
-    <AssemblyVersion>26.3.2.0</AssemblyVersion>
+    <Version>26.4.3</Version>
+    <FileVersion>26.4.3.0</FileVersion>
+    <AssemblyVersion>26.4.3.0</AssemblyVersion>
     <Product>PixelBot</Product>
     <Company>Andrea Alduino</Company>
     <Copyright>Copyright © 2026 Andrea Alduino</Copyright>
@@ -22,5 +22,9 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
 
 </Project>

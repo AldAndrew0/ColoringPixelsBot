@@ -36,6 +36,7 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
 
 * [OVERVIEW.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/OVERVIEW.md) — Cos'è l'app, cosa fa e guida all'uso.
 * [ARCHITECTURE.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/ARCHITECTURE.md) — Come funziona esattamente: architettura C#, pipeline Computer Vision e algoritmi.
+* [MODDING.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/MODDING.md) — Guida tecnica alle Mod In-Game (`No-Errori`, `Evidenziatore`, `Auto-Detect Livello`) e riferimento dnSpy.
 * **Storico completo delle Release (`docs/releases/`)**:
   * **Fase Prototipale (Alpha / Beta)**:
     * [v0.1.0-alpha.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v0.1.0-alpha.md) — Prototipo iniziale monoblocco (Alpha)
@@ -54,4 +55,9 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
   * **Serie `26.3.X` — Nuovo Stack C# (.NET 10) con Computer Vision Adattiva**:
     * [v26.3.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.0.md) — **Major #3**: Migrazione completa a C# (.NET) con Computer Vision per forme irregolari e recupero closed-loop
     * [v26.3.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.1.md) — Precisione chirurgica cursore sub-cella (doppia scansione diagonale) e hardware `SendInput`
-    * [v26.3.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.2.md) — Redesign UI/UX Minimalista Dark HUD & Key Recorder interattivo
+    * [v26.3.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.3.2.md) — Redesign UI/UX Minimalista Dark HUD, `DarkDropdown` custom e tasti `F1/F2/\` e `N`
+  * **Serie `26.4.X` — Mod Menu, Sniper Mirato & Patcher IL Integrato (Senza dnSpy)**:
+    * [v26.4.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.0.md) — **Major #4**: Mod Menu con Patcher IL `Mono.Cecil`, 2 pulsanti live, telemetria automatica e Sniper Mirato (zero onde)
+    * [v26.4.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.1.md) — Bugfix stack IL `PB_ExportFullState` (`PB_HookV31`) e riparazione automatica in-place
+    * [v26.4.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.2.md) — Bugfix riapertura app da nascosta (`WH_KEYBOARD_LL`, Tray Icon, risveglio da icona e auto-show al 100%)
+    * [v26.4.3.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.4.3.md) — Rimozione `CAMBIO COLORE` (sempre Auto) e pulizia minimalista titoli/etichette UI

@@ -6,6 +6,7 @@ namespace PixelBot;
 
 internal static class Program
 {
+    public const string ShowWindowEventName = "PixelBot_ShowWindow_Event_v26";
     private static Mutex? _mutex;
 
     [STAThread]
@@ -14,6 +15,13 @@ internal static class Program
         _mutex = new Mutex(true, "PixelBot_SingleInstance_Mutex_v26", out bool createdNew);
         if (!createdNew)
         {
+            // Se PixelBot è già avviato (anche se nascosto!), risveglia e mostra subito la finestra esistente
+            try
+            {
+                using var showEvent = EventWaitHandle.OpenExisting(ShowWindowEventName);
+                showEvent.Set();
+            }
+            catch { }
             return;
         }
 
