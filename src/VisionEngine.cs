@@ -29,6 +29,18 @@ internal sealed class CanvasAnalysisResult
         int y = (int)Math.Round(CanvasScreenBounds.Top  + (r + 0.5) * CellHeight);
         return new Point(x, y);
     }
+
+    /// <summary>
+    /// Ritorna una posizione sub-cella con offset frazionario (fx, fy in [-0.30, +0.30]).
+    /// Permette al cursore di campionare più punti interni alla stessa cella,
+    /// evitando di scorrere sul bordo morto di 1px tra due righe o colonne.
+    /// </summary>
+    public Point GetCellScreenSubPoint(int r, int c, double fx, double fy)
+    {
+        int x = (int)Math.Round(CanvasScreenBounds.Left + (c + 0.5 + fx) * CellWidth);
+        int y = (int)Math.Round(CanvasScreenBounds.Top  + (r + 0.5 + fy) * CellHeight);
+        return new Point(x, y);
+    }
 }
 
 /// <summary>

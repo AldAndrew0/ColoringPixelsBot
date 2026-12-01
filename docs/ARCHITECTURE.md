@@ -1,6 +1,6 @@
 # Architettura Tecnica e Funzionamento Interno (`ARCHITECTURE.md`)
 
-Questo documento descrive nel dettaglio come funziona internamente **PixelBot (`v26.6.0`)**, spiegando la pipeline di **Computer Vision**, la matematica della **geometria sub-pixel per forme irregolari**, il sistema di **temporizzazione hardware al microsecondo** e il ciclo di **verifica closed-loop**.
+Questo documento descrive nel dettaglio come funziona internamente **PixelBot (`Serie v26.3.X`)**, spiegando la pipeline di **Computer Vision**, la matematica della **geometria sub-pixel per forme irregolari**, il sistema di **temporizzazione hardware al microsecondo con scansione diagonale sub-cella** e il ciclo di **verifica closed-loop**.
 
 ---
 

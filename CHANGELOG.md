@@ -1,49 +1,57 @@
 # Changelog
 
 Tutte le modifiche rilevanti a **PixelBot** sono documentate in questo file e approfondite singolarmente nella cartella [`docs/releases/`](docs/releases/).
-Il progetto utilizza lo schema di versionamento **`YY.MINOR.PATCH`** (`ANNO.VERSIONE.BUGFIX`), preceduto dalle release **`Alpha`** e **`Beta`**.
+
+Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFICA_GROSSA.MODIFICA_PICCOLA_O_BUGFIX`):
+- **`26.X.0`**: Nuove funzionalità principali o cambi architetturali importanti.
+- **`26.X.Y`**: Perfezionamenti, miglioramenti di precisione, UI/UX o correzioni di bug della serie `26.X`.
 
 ---
 
-## [26.6.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.6.0.md)
+## [26.3.1] - 2026-12-01 — [Scheda Completa](docs/releases/v26.3.1.md)
+
+### Changed
+- **Movimento Hardware `SendInput` Assoluto (`NativeMethods.MoveCursorHardware`)**: ogni movimento del cursore invia pacchetti hardware `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK` normalizzati (`0..65535`) oltre a `SetCursorPos`, garantendo la registrazione di ogni punto nella coda di input di Unity.
+- **Doppia Scansione Diagonale Sub-Cella (`GetCellScreenSubPoint`)**: ogni cella `(r, c)` viene attraversata toccando due quadranti interni diagonali (`-0.18, -0.15` e `+0.18, +0.15`), evitando che il cursore scorra lungo la linea morta di `1px` tra due righe o colonne.
+- **Recupero Closed-Loop a 2 Stadi con `yBias`**: esteso lo *Sniper Pass* a tutti i colori e aggiunto un secondo stadio di recupero con offset verticale traslato (`+0.18 × CellHeight`) nel caso lo Slot 1 della palette non risulti ancora completato.
+
+---
+
+## [26.3.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.3.0.md)
 
 ### Added
-- **Migrazione completa dello stack a C# (.NET Windows Forms + Win32 Native API)**: applicazione compilata in codice nativo x64 (`PixelBot.csproj`, `src/Program.cs`, `src/MainForm.cs`, `src/NativeMethods.cs`, `src/AppConfig.cs`).
+- **Major #3 — Migrazione completa dello stack a C# (.NET 10 Windows Forms + Win32 Native API)**: applicazione compilata in codice nativo x64 (`PixelBot.csproj`, `src/Program.cs`, `src/MainForm.cs`, `src/NativeMethods.cs`, `src/AppConfig.cs`).
 - **Motore di Computer Vision Morfologico (`src/VisionEngine.cs`)**:
   - Cattura frame ultraveloce tramite `Bitmap.LockBits` (`~2 ms`).
-  - **Connected-Component Labeling (Flood-Fill BFS)** + filtraggio densità locale per eliminare tutti i fiocchi di neve dell'evento invernale (anche a contatto col bordo del disegno) ed escludere l'HUD (`11%`, barra palette, pupazzo di neve).
+  - **Connected-Component Labeling (Flood-Fill BFS)** + filtraggio densità locale per eliminare tutti i fiocchi di neve dell'evento invernale ed escludere l'HUD (`11%`, barra palette, pupazzo di neve).
   - **Estrazione Silhouette 2D Adattiva (`DrawableMask[r, c]`)**: campionamento `3×3` (9 punti interni per cella) per adattarsi a qualsiasi forma irregolare (es. sagoma di un cane con orecchie/zampe, personaggi, buchi interni, isole) generando segmenti orizzontali (`RowSegments[r]`) e verticali (`ColSegments[c]`).
-- **Temporizzazione Hardware al Microsecondo e Segment-Edge Dwell (`src/BotEngine.cs`)**:
-  - Scorrimento mouse basato su `Stopwatch.GetTimestamp()` (`QueryPerformanceCounter`) e `timeBeginPeriod(1)` con sosta chirurgica sul primo e ultimo pixel di ogni segmento della sagoma.
-- **Verifica Visiva Closed-Loop della Palette e Recupero Automatico Pixel Mancati**:
-  - Confronta l'impronta visiva del primo slot della barra palette (`CapturePaletteSlot1Fingerprint`) prima e dopo ogni passata e individua eventuali celle bianche intatte (`FindUntouchedBrightCells`).
-  - Se un colore non risulta completato al 100% dopo la passata orizzontale, esegue automaticamente una **passata verticale ortogonale di recupero (`ExecuteVerticalSegmentsPass`)** lungo i `ColSegments[c]`.
-- **Cartella documentazione `docs/`**: aggiunti `docs/OVERVIEW.md`, `docs/ARCHITECTURE.md` e un documento `.md` dedicato per tutte le 12 release in `docs/releases/`.
+- **Temporizzazione Hardware al Microsecondo, Segment-Edge Dwell e Verifica Closed-Loop (`src/BotEngine.cs`)**.
+- **Cartella documentazione `docs/`**: aggiunti `docs/OVERVIEW.md`, `docs/ARCHITECTURE.md` e un documento `.md` dedicato per ogni release in `docs/releases/`.
 
 ---
 
-## [26.5.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.0.md)
+## [26.2.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.2.2.md)
+
+### Changed
+- Cattura GDI in RAM (`BitBlt` + `GetDIBits`), rimozione calibrazione manuale in favore della sola AutoCalibrazione con filtro T anti-neve (`DRAW_THRESH = 75`), geometria centro-cella e Auto-Hide automatico della GUI sul gioco.
+
+---
+
+## [26.2.1] - 2026-05-20 *(ex v1.7.0)* — [Scheda Completa](docs/releases/v26.2.1.md)
 
 ### Added
-- Cattura GDI in RAM (`BitBlt` + `GetDIBits`), rimozione calibrazione manuale in favore della sola AutoCalibrazione con filtro anti-neve, geometria centro-cella e Auto-Hide automatico della GUI sul gioco.
+- Smart skip celle non disegnabili, supporto fullscreen per AutoCalibra e compattazione UI a tab.
 
 ---
 
-## [26.4.0] - 2026-05-20 *(ex v1.7.0)* — [Scheda Completa](docs/releases/v26.4.0.md)
+## [26.2.0] - 2026-05-19 *(ex v1.6.0)* — [Scheda Completa](docs/releases/v26.2.0.md)
 
 ### Added
-- Smart skip celle non disegnabili, supporto fullscreen per AutoCalibra e nuova UI compatta a 3 tab.
+- **Major #2 — Autocalibrazione automatica dei 4 bordi del canvas (`F5`)** e hotkey personalizzabile `HK_Auto`.
 
 ---
 
-## [26.3.0] - 2026-05-19 *(ex v1.6.0)* — [Scheda Completa](docs/releases/v26.3.0.md)
-
-### Added
-- Autocalibrazione automatica dei 4 bordi del canvas (`F5`) e hotkey personalizzabile `HK_Auto`.
-
----
-
-## [26.2.0] - 2026-05-19 *(ex v1.5.0)* — [Scheda Completa](docs/releases/v26.2.0.md)
+## [26.1.4] - 2026-05-19 *(ex v1.5.0)* — [Scheda Completa](docs/releases/v26.1.4.md)
 
 ### Added
 - Coordinate calibrate visibili in tempo reale nella GUI e barra di avanzamento `Progress`.
@@ -74,7 +82,7 @@ Il progetto utilizza lo schema di versionamento **`YY.MINOR.PATCH`** (`ANNO.VERS
 ## [26.1.0] - 2026-05-18 *(ex v1.3.0)* — [Scheda Completa](docs/releases/v26.1.0.md)
 
 ### Changed
-- Prima Release Stabile: menu a tendina moltiplicatori di velocità (`0.50x` → `3.0x`) e protezione retrocompatibilità file `.ini`.
+- **Major #1 — Prima Release Stabile**: menu a tendina moltiplicatori di velocità (`0.50x` → `3.0x`) e protezione retrocompatibilità file `.ini`.
 
 ---
 

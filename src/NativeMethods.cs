@@ -11,9 +11,17 @@ internal static class NativeMethods
 {
     public const int WM_HOTKEY = 0x0312;
 
-    public const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-    public const uint MOUSEEVENTF_LEFTUP   = 0x0004;
-    public const uint MOUSEEVENTF_WHEEL    = 0x0800;
+    public const uint MOUSEEVENTF_MOVE        = 0x0001;
+    public const uint MOUSEEVENTF_LEFTDOWN    = 0x0002;
+    public const uint MOUSEEVENTF_LEFTUP      = 0x0004;
+    public const uint MOUSEEVENTF_WHEEL       = 0x0800;
+    public const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    public const uint MOUSEEVENTF_ABSOLUTE    = 0x8000;
+
+    public const int SM_XVIRTUALSCREEN  = 76;
+    public const int SM_YVIRTUALSCREEN  = 77;
+    public const int SM_CXVIRTUALSCREEN = 78;
+    public const int SM_CYVIRTUALSCREEN = 79;
 
     public const uint INPUT_MOUSE    = 0;
     public const uint INPUT_KEYBOARD = 1;
@@ -73,6 +81,9 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool SetCursorPos(int X, int Y);
 
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -114,6 +125,31 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool WritePrivateProfileString(
         string lpAppName, string lpKeyName, string lpString, string lpFileName);
+
+    /// <summary>
+    /// Muove il cursore iniettando un pacchetto hardware WM_MOUSEMOVE assoluto tramite SendInput
+    /// oltre a SetCursorPos. Questo garantisce che il motore Unity di Coloring Pixels riceva
+    /// ogni singolo spostamento nella coda di input anche ad altissima velocità.
+    /// </summary>
+    public static void MoveCursorHardware(int screenX, int screenY)
+    {
+        SetCursorPos(screenX, screenY);
+
+        int vLeft   = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        int vTop    = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int vWidth  = Math.Max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1);
+        int vHeight = Math.Max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1);
+
+        int absX = (int)Math.Round(((double)(screenX - vLeft) * 65535.0) / vWidth);
+        int absY = (int)Math.Round(((double)(screenY - vTop)  * 65535.0) / vHeight);
+
+        var input = new INPUT[1];
+        input[0].type = INPUT_MOUSE;
+        input[0].U.mi.dx = Math.Clamp(absX, 0, 65535);
+        input[0].U.mi.dy = Math.Clamp(absY, 0, 65535);
+        input[0].U.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        SendInput(1, input, Marshal.SizeOf<INPUT>());
+    }
 
     public static void MouseLeftDown()
     {
@@ -208,7 +244,6 @@ internal static class NativeMethods
 
     /// <summary>
     /// Attesa ad altissima precisione basata su QueryPerformanceCounter (risoluzione al microsecondo).
-    /// Evita i salti di 15.6ms di Thread.Sleep(1) che causavano la perdita di pixel su Unity.
     /// </summary>
     public static void WaitMicroseconds(long microseconds)
     {

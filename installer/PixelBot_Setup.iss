@@ -1,6 +1,6 @@
 [Setup]
 AppName=PixelBot
-AppVersion=26.6.0
+AppVersion=26.3.1
 AppPublisher=Andrea Alduino
 AppSupportURL=https://github.com/AldAndrew0/ColoringPixelsBot
 
@@ -10,7 +10,7 @@ DefaultGroupName=PixelBot
 
 ; Output
 OutputDir=.
-OutputBaseFilename=PixelBot_Installer_v26.6.0
+OutputBaseFilename=PixelBot_Installer_v26.3.1
 SetupIconFile=..\assets\PixelBot.ico
 
 ; Compressione

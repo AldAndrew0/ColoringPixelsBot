@@ -43,50 +43,51 @@ internal sealed class BotEngine
         _workerThread = new Thread(() => RunLoop(analysis, gameHwnd, numColors, speedPreset, colorSwitchMode, startStopKey))
         {
             IsBackground = true,
-            Priority = ThreadPriority.AboveNormal
+            Priority = ThreadPriority.Highest
         };
         _workerThread.Start();
     }
 
-    private static void GetSpeedTimings(string speedPreset, out long stepMicros, out long edgeDwellMicros, out long rowTurnMicros)
+    private static void GetSpeedTimings(string speedPreset, out long subStepMicros, out long edgeDwellMicros, out long rowTurnMicros)
     {
-        // Temporizzazioni al microsecondo calibrate sul polling frame-by-frame di Unity (60-144 FPS)
+        // Ogni cella viene attraversata con 2 micro-passi interni diagonali (subStepMicros per micro-passo).
+        // Questo raddoppia la densità di campionamento di Unity dentro ogni cella senza perdere velocità.
         switch (speedPreset)
         {
             case "0.50x (Lento)":
-                stepMicros      = 1800;
-                edgeDwellMicros = 8000;
-                rowTurnMicros   = 12000;
+                subStepMicros   = 950;
+                edgeDwellMicros = 8500;
+                rowTurnMicros   = 11000;
                 break;
             case "0.75x":
-                stepMicros      = 1100;
-                edgeDwellMicros = 6500;
-                rowTurnMicros   = 9000;
+                subStepMicros   = 600;
+                edgeDwellMicros = 7000;
+                rowTurnMicros   = 8500;
                 break;
             case "1.25x":
-                stepMicros      = 500;
-                edgeDwellMicros = 4500;
-                rowTurnMicros   = 6000;
+                subStepMicros   = 290;
+                edgeDwellMicros = 5000;
+                rowTurnMicros   = 5500;
                 break;
             case "1.50x":
-                stepMicros      = 380;
-                edgeDwellMicros = 4000;
-                rowTurnMicros   = 5000;
+                subStepMicros   = 220;
+                edgeDwellMicros = 4500;
+                rowTurnMicros   = 4500;
                 break;
             case "2.0x":
-                stepMicros      = 260;
-                edgeDwellMicros = 3500;
-                rowTurnMicros   = 4000;
+                subStepMicros   = 160;
+                edgeDwellMicros = 3800;
+                rowTurnMicros   = 3800;
                 break;
             case "3.0x (Max)":
-                stepMicros      = 160;
-                edgeDwellMicros = 2800;
+                subStepMicros   = 110;
+                edgeDwellMicros = 3200;
                 rowTurnMicros   = 3000;
                 break;
             default: // "1.0x (Originale)"
-                stepMicros      = 700;
-                edgeDwellMicros = 5500;
-                rowTurnMicros   = 7500;
+                subStepMicros   = 380;
+                edgeDwellMicros = 6000;
+                rowTurnMicros   = 7000;
                 break;
         }
     }
@@ -123,7 +124,7 @@ internal sealed class BotEngine
         string colorSwitchMode,
         Keys startStopKey)
     {
-        GetSpeedTimings(speedPreset, out long stepMicros, out long edgeDwellMicros, out long rowTurnMicros);
+        GetSpeedTimings(speedPreset, out long subStepMicros, out long edgeDwellMicros, out long rowTurnMicros);
 
         try
         {
@@ -144,51 +145,66 @@ internal sealed class BotEngine
                 byte[]? slotBefore = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
 
                 // ────────────────────────────────────────────────────────────────
-                // FASE 1: Serpentina Orizzontale sui Segmenti della Sagoma (RowSegments)
-                // Con Segment-Edge Dwell su inizio e fine di ogni segmento (es. orecchie/zampe)
+                // FASE 1: Serpentina Orizzontale Sub-Cella (2 punti diagonali per cella)
+                // Evita il filo morto di 1px della griglia e garantisce 2 pacchetti
+                // hardware SendInput dentro il corpo attivo di ogni singola cella.
                 // ────────────────────────────────────────────────────────────────
-                if (!ExecuteHorizontalSegmentsPass(analysis, gameHwnd, stepMicros, edgeDwellMicros, rowTurnMicros))
+                if (!ExecuteHorizontalSegmentsPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros, rowTurnMicros, yBias: 0.0))
                     return;
 
                 // ────────────────────────────────────────────────────────────────
-                // FASE 2: Rifinitura Bordi Verticali e Orizzontali Esterni della Sagoma
+                // FASE 2: Rifinitura Bordi Verticali e Orizzontali della Sagoma
                 // ────────────────────────────────────────────────────────────────
-                if (!ExecutePerimeterRefinementPass(analysis, gameHwnd, stepMicros, edgeDwellMicros))
+                if (!ExecutePerimeterRefinementPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros))
                     return;
 
                 // ────────────────────────────────────────────────────────────────
-                // FASE 3: Verifica Visiva Closed-Loop (Sniper Pass + Recupero Ortogonale)
-                // Controlla se sono rimaste celle bianche intatte o se lo Slot 1 della palette
-                // non è ancora scalato al colore successivo per colpa di un frame drop di Unity
+                // FASE 3: Verifica Visiva Closed-Loop Multi-Stadio
+                // Se lo Slot 1 della palette non è ancora scalato al colore successivo,
+                // esegue fino a 2 passate di recupero con angoli e offset diversi.
                 // ────────────────────────────────────────────────────────────────
-                if (colorIdx == 1)
+                NativeMethods.WaitMicroseconds(20000);
+                byte[]? slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
+
+                if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
                 {
+                    // Stadio Recupero 1: Sniper sulle celle bianche rimaste + Passata Verticale Ortogonale
+                    ProgressChanged?.Invoke(colorIdx, numColors, $"🔍 Precisione 1/2 Colore {colorIdx}/{numColors}...");
                     var untouched = VisionEngine.FindUntouchedBrightCells(analysis);
-                    if (untouched.Count > 0 && untouched.Count <= 250)
+                    if (untouched.Count > 0 && untouched.Count <= 300)
                     {
                         foreach (Point pt in untouched)
                         {
                             if (!CheckSafetyAndKeys(gameHwnd))
                                 return;
-                            NativeMethods.SetCursorPos(pt.X, pt.Y);
+                            NativeMethods.MoveCursorHardware(pt.X, pt.Y);
                             NativeMethods.MouseLeftDown();
                             NativeMethods.WaitMicroseconds(edgeDwellMicros);
                             NativeMethods.MouseLeftUp();
                             NativeMethods.WaitMicroseconds(1500);
                         }
                     }
-                }
 
-                NativeMethods.WaitMicroseconds(18000);
-                byte[]? slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
+                    NativeMethods.WaitMicroseconds(15000);
+                    slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
 
-                // Se lo Slot 1 nella palette non è cambiato (manca ancora qualche pixel del colore corrente!),
-                // esegue automaticamente una passata verticale ortogonale su tutti i segmenti ColSegments[c]
-                if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
-                {
-                    ProgressChanged?.Invoke(colorIdx, numColors, $"🔍 Recupero pixel Colore {colorIdx} / {numColors}...");
-                    if (!ExecuteVerticalSegmentsPass(analysis, gameHwnd, stepMicros, edgeDwellMicros, rowTurnMicros))
-                        return;
+                    if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
+                    {
+                        if (!ExecuteVerticalSegmentsPass(analysis, gameHwnd, subStepMicros, edgeDwellMicros, rowTurnMicros))
+                            return;
+
+                        NativeMethods.WaitMicroseconds(20000);
+                        slotAfter = VisionEngine.CapturePaletteSlot1Fingerprint(analysis.ClientScreenRect);
+
+                        // Stadio Recupero 2: Se ancora manca 1 pixel ostinato vicino a un bordo riga,
+                        // esegue una passata orizzontale con offset verticale +0.20*CellHeight
+                        if (!VisionEngine.HasPaletteSlot1Changed(slotBefore, slotAfter))
+                        {
+                            ProgressChanged?.Invoke(colorIdx, numColors, $"🔍 Precisione 2/2 Colore {colorIdx}/{numColors}...");
+                            if (!ExecuteHorizontalSegmentsPass(analysis, gameHwnd, subStepMicros + 150, edgeDwellMicros + 1500, rowTurnMicros, yBias: 0.18))
+                                return;
+                        }
+                    }
                 }
 
                 if (_isRunning && colorIdx < numColors)
@@ -211,12 +227,61 @@ internal sealed class BotEngine
         }
     }
 
+    /// <summary>
+    /// Attraversa ogni cella (r, c) visitando 2 punti interni diagonali:
+    /// (-0.18, -0.16 + yBias) e (+0.18, +0.16 + yBias).
+    /// In questo modo:
+    /// 1. Il cursore non corre mai sopra la linea nera di separazione tra due righe.
+    /// 2. Unity riceve 2 pacchetti hardware SendInput dentro il quadrato attivo di ogni cella.
+    /// </summary>
+    private static void SweepCellSubPointsHorizontal(
+        CanvasAnalysisResult analysis,
+        int r,
+        int c,
+        int dir,
+        double yBias,
+        long subStepMicros)
+    {
+        double fx1 = dir == 1 ? -0.18 :  0.18;
+        double fx2 = dir == 1 ?  0.18 : -0.18;
+        double fy1 = Math.Clamp(-0.15 + yBias, -0.32, 0.32);
+        double fy2 = Math.Clamp( 0.15 + yBias, -0.32, 0.32);
+
+        Point p1 = analysis.GetCellScreenSubPoint(r, c, fx1, fy1);
+        NativeMethods.MoveCursorHardware(p1.X, p1.Y);
+        NativeMethods.WaitMicroseconds(subStepMicros);
+
+        Point p2 = analysis.GetCellScreenSubPoint(r, c, fx2, fy2);
+        NativeMethods.MoveCursorHardware(p2.X, p2.Y);
+        NativeMethods.WaitMicroseconds(subStepMicros);
+    }
+
+    private static void SweepCellSubPointsVertical(
+        CanvasAnalysisResult analysis,
+        int r,
+        int c,
+        int dir,
+        long subStepMicros)
+    {
+        double fy1 = dir == 1 ? -0.18 :  0.18;
+        double fy2 = dir == 1 ?  0.18 : -0.18;
+
+        Point p1 = analysis.GetCellScreenSubPoint(r, c, -0.15, fy1);
+        NativeMethods.MoveCursorHardware(p1.X, p1.Y);
+        NativeMethods.WaitMicroseconds(subStepMicros);
+
+        Point p2 = analysis.GetCellScreenSubPoint(r, c,  0.15, fy2);
+        NativeMethods.MoveCursorHardware(p2.X, p2.Y);
+        NativeMethods.WaitMicroseconds(subStepMicros);
+    }
+
     private bool ExecuteHorizontalSegmentsPass(
         CanvasAnalysisResult analysis,
         IntPtr gameHwnd,
-        long stepMicros,
+        long subStepMicros,
         long edgeDwellMicros,
-        long rowTurnMicros)
+        long rowTurnMicros,
+        double yBias)
     {
         int dir = 1;
         bool inDrag = false;
@@ -240,28 +305,25 @@ internal sealed class BotEngine
                             return false;
 
                         GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenCenter(r, seg.Start);
+                        Point pStart = analysis.GetCellScreenSubPoint(r, seg.Start, -0.20, yBias);
 
-                        NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                         if (!inDrag)
                         {
                             NativeMethods.MouseLeftDown();
                             inDrag = true;
                         }
-                        // Sosta sul bordo iniziale del segmento per garantire l'aggancio del frame su Unity
                         NativeMethods.WaitMicroseconds(edgeDwellMicros);
 
                         for (int c = seg.Start; c <= seg.End; c++)
                         {
                             if (!_isRunning) return false;
-                            Point pt = analysis.GetCellScreenCenter(r, c);
-                            NativeMethods.SetCursorPos(pt.X, pt.Y);
-                            NativeMethods.WaitMicroseconds(stepMicros);
+                            SweepCellSubPointsHorizontal(analysis, r, c, 1, yBias, subStepMicros);
                         }
 
-                        // Sosta sul bordo finale del segmento
                         NativeMethods.WaitMicroseconds(edgeDwellMicros);
 
+                        // Rilascia il click a fine segmento quando la riga è divisa in più parti (es. orecchie/zampe)
                         if (segs.Count > 1)
                         {
                             NativeMethods.MouseLeftUp();
@@ -277,9 +339,9 @@ internal sealed class BotEngine
                             return false;
 
                         GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenCenter(r, seg.End);
+                        Point pStart = analysis.GetCellScreenSubPoint(r, seg.End, 0.20, yBias);
 
-                        NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                         if (!inDrag)
                         {
                             NativeMethods.MouseLeftDown();
@@ -290,9 +352,7 @@ internal sealed class BotEngine
                         for (int c = seg.End; c >= seg.Start; c--)
                         {
                             if (!_isRunning) return false;
-                            Point pt = analysis.GetCellScreenCenter(r, c);
-                            NativeMethods.SetCursorPos(pt.X, pt.Y);
-                            NativeMethods.WaitMicroseconds(stepMicros);
+                            SweepCellSubPointsHorizontal(analysis, r, c, -1, yBias, subStepMicros);
                         }
 
                         NativeMethods.WaitMicroseconds(edgeDwellMicros);
@@ -320,7 +380,7 @@ internal sealed class BotEngine
     private bool ExecuteVerticalSegmentsPass(
         CanvasAnalysisResult analysis,
         IntPtr gameHwnd,
-        long stepMicros,
+        long subStepMicros,
         long edgeDwellMicros,
         long colTurnMicros)
     {
@@ -346,9 +406,9 @@ internal sealed class BotEngine
                             return false;
 
                         GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenCenter(seg.Start, c);
+                        Point pStart = analysis.GetCellScreenSubPoint(seg.Start, c, 0.0, -0.20);
 
-                        NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                         if (!inDrag)
                         {
                             NativeMethods.MouseLeftDown();
@@ -359,9 +419,7 @@ internal sealed class BotEngine
                         for (int r = seg.Start; r <= seg.End; r++)
                         {
                             if (!_isRunning) return false;
-                            Point pt = analysis.GetCellScreenCenter(r, c);
-                            NativeMethods.SetCursorPos(pt.X, pt.Y);
-                            NativeMethods.WaitMicroseconds(stepMicros);
+                            SweepCellSubPointsVertical(analysis, r, c, 1, subStepMicros);
                         }
 
                         NativeMethods.WaitMicroseconds(edgeDwellMicros);
@@ -381,9 +439,9 @@ internal sealed class BotEngine
                             return false;
 
                         GridSegment seg = segs[s];
-                        Point pStart = analysis.GetCellScreenCenter(seg.End, c);
+                        Point pStart = analysis.GetCellScreenSubPoint(seg.End, c, 0.0, 0.20);
 
-                        NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                        NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                         if (!inDrag)
                         {
                             NativeMethods.MouseLeftDown();
@@ -394,9 +452,7 @@ internal sealed class BotEngine
                         for (int r = seg.End; r >= seg.Start; r--)
                         {
                             if (!_isRunning) return false;
-                            Point pt = analysis.GetCellScreenCenter(r, c);
-                            NativeMethods.SetCursorPos(pt.X, pt.Y);
-                            NativeMethods.WaitMicroseconds(stepMicros);
+                            SweepCellSubPointsVertical(analysis, r, c, -1, subStepMicros);
                         }
 
                         NativeMethods.WaitMicroseconds(edgeDwellMicros);
@@ -424,10 +480,9 @@ internal sealed class BotEngine
     private bool ExecutePerimeterRefinementPass(
         CanvasAnalysisResult analysis,
         IntPtr gameHwnd,
-        long stepMicros,
+        long subStepMicros,
         long edgeDwellMicros)
     {
-        // Rifinisce le prime e ultime 4 colonne attive e le prime e ultime 4 righe attive
         int borderColCount = Math.Min(4, analysis.Cols / 2);
         var borderCols = new List<int>();
         for (int i = 0; i < borderColCount; i++) borderCols.Add(i);
@@ -440,17 +495,15 @@ internal sealed class BotEngine
 
             foreach (GridSegment seg in analysis.ColSegments[c])
             {
-                Point pStart = analysis.GetCellScreenCenter(seg.Start, c);
-                NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                Point pStart = analysis.GetCellScreenSubPoint(seg.Start, c, 0.0, -0.18);
+                NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                 NativeMethods.MouseLeftDown();
                 NativeMethods.WaitMicroseconds(edgeDwellMicros);
 
                 for (int r = seg.Start; r <= seg.End; r++)
                 {
                     if (!_isRunning) { NativeMethods.MouseLeftUp(); return false; }
-                    Point pt = analysis.GetCellScreenCenter(r, c);
-                    NativeMethods.SetCursorPos(pt.X, pt.Y);
-                    NativeMethods.WaitMicroseconds(stepMicros);
+                    SweepCellSubPointsVertical(analysis, r, c, 1, subStepMicros);
                 }
 
                 NativeMethods.WaitMicroseconds(edgeDwellMicros);
@@ -470,17 +523,15 @@ internal sealed class BotEngine
 
             foreach (GridSegment seg in analysis.RowSegments[r])
             {
-                Point pStart = analysis.GetCellScreenCenter(r, seg.Start);
-                NativeMethods.SetCursorPos(pStart.X, pStart.Y);
+                Point pStart = analysis.GetCellScreenSubPoint(r, seg.Start, -0.18, 0.0);
+                NativeMethods.MoveCursorHardware(pStart.X, pStart.Y);
                 NativeMethods.MouseLeftDown();
                 NativeMethods.WaitMicroseconds(edgeDwellMicros);
 
                 for (int c = seg.Start; c <= seg.End; c++)
                 {
                     if (!_isRunning) { NativeMethods.MouseLeftUp(); return false; }
-                    Point pt = analysis.GetCellScreenCenter(r, c);
-                    NativeMethods.SetCursorPos(pt.X, pt.Y);
-                    NativeMethods.WaitMicroseconds(stepMicros);
+                    SweepCellSubPointsHorizontal(analysis, r, c, 1, 0.0, subStepMicros);
                 }
 
                 NativeMethods.WaitMicroseconds(edgeDwellMicros);

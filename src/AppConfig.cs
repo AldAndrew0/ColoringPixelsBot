@@ -8,7 +8,7 @@ namespace PixelBot;
 
 internal sealed class AppConfig
 {
-    public const string AppVersion = "26.6.0";
+    public const string AppVersion = "26.3.1";
     public const string AppTitle   = "PixelBot v" + AppVersion;
 
     public string IniPath { get; }

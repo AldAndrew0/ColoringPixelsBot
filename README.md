@@ -2,7 +2,7 @@
 
 Un bot automatizzato nativo per Windows con motore di **Computer Vision** per completare automaticamente e senza mancare nessun pixel qualsiasi livello del gioco [Coloring Pixels](https://store.steampowered.com/app/897330/Coloring_Pixels/).
 
-Riscritto integralmente in **C# (.NET Windows Forms + Win32 Native API + Computer Vision `LockBits`)** a partire dalla versione **`v26.6.0`**, PixelBot osserva lo schermo in tempo reale, ricostruisce la sagoma esatta di qualsiasi disegno (quadrati, rettangoli, **forme irregolari come la sagoma di un cane**, personaggi, isole staccate o buchi interni), filtra i disturbi dinamici (come i fiocchi di neve) e verifica visivamente il completamento di ogni colore.
+Riscritto integralmente in **C# (.NET 10 Windows Forms + Win32 Native API + Computer Vision `LockBits`)** a partire dalla serie **`v26.3.X`**, PixelBot osserva lo schermo in tempo reale, ricostruisce la sagoma esatta di qualsiasi disegno (quadrati, rettangoli, **forme irregolari come la sagoma di un cane**, personaggi, isole staccate o buchi interni), filtra i disturbi dinamici (come i fiocchi di neve) e verifica visivamente il completamento di ogni colore.
 
 ---
 
@@ -14,9 +14,10 @@ Riscritto integralmente in **C# (.NET Windows Forms + Win32 Native API + Compute
 * 🎯 **Solo AutoCalibrazione & Auto-Hide sul Gioco**:
   * Nessun click manuale sugli angoli: premi **`F5`** (o direttamente **`Avvia / Z`**) e il motore CV rileva da solo i bordi della sagoma e i centri matematici di ogni cella.
   * Appena premi **AutoCalibra** o **Avvia**, la finestra di PixelBot **si nasconde da sola** così da lasciare visibile esclusivamente *Coloring Pixels* (premi **`F4`** per riaprirla quando vuoi).
-* 🛡️ **Zero Pixel Mancati (Pacing al Microsecondo + Verifica Closed-Loop)**:
+* 🛡️ **Precisione Chirurgica Sub-Cella & Verifica Closed-Loop (`v26.3.1`)**:
+  * **Doppia Scansione Diagonale & Hardware `SendInput`**: ogni cella viene attraversata toccando 2 punti interni diagonali con pacchetti hardware `MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE`, evitando la linea morta di `1px` della griglia.
   * **Temporizzazione Hardware (`QueryPerformanceCounter`)**: scorrimento uniforme al microsecondo sincronizzato con il framerate di Unity + sosta chirurgica (`Segment-Edge Dwell`) sul primo e sull'ultimo pixel di ogni segmento della sagoma.
-  * **Verifica Visiva Closed-Loop della Palette**: a fine passata controlla l'impronta visiva del primo slot della barra palette e le celle del canvas. Se Unity ha perso qualche pixel durante lo scorrimento orizzontale, esegue automaticamente il **recupero chirurgico (Sniper Pass + Passata Verticale Ortogonale sui `ColSegments`)** finché il colore non scala al successivo.
+  * **Verifica Visiva Closed-Loop della Palette**: a fine passata controlla l'impronta visiva del primo slot della barra palette e le celle del canvas. Se Unity ha perso qualche pixel durante lo scorrimento orizzontale, esegue automaticamente il **recupero chirurgico (Sniper Pass + Passata Verticale Ortogonale + Shift Verticale `yBias`)** finché il colore non scala al successivo.
 
 ---
 
@@ -27,16 +28,17 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
 * 📖 **[Cos'è PixelBot e Cosa Fa (`docs/OVERVIEW.md`)](docs/OVERVIEW.md)**
 * ⚙️ **[Come Funziona Esattamente — Architettura e Computer Vision (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)**
 * 🗂️ **Schede di tutte le Release (`docs/releases/`)**:
-  * [`v0.1.0-alpha`](docs/releases/v0.1.0-alpha.md) • [`v0.2.0-beta`](docs/releases/v0.2.0-beta.md) • [`v0.3.0-beta`](docs/releases/v0.3.0-beta.md)
-  * [`v26.1.0`](docs/releases/v26.1.0.md) • [`v26.1.1`](docs/releases/v26.1.1.md) • [`v26.1.2`](docs/releases/v26.1.2.md) • [`v26.1.3`](docs/releases/v26.1.3.md)
-  * [`v26.2.0`](docs/releases/v26.2.0.md) • [`v26.3.0`](docs/releases/v26.3.0.md) • [`v26.4.0`](docs/releases/v26.4.0.md) • [`v26.5.0`](docs/releases/v26.5.0.md) • **[`v26.6.0 (Latest)`](docs/releases/v26.6.0.md)**
+  * *Alpha / Beta*: [`v0.1.0-alpha`](docs/releases/v0.1.0-alpha.md) • [`v0.2.0-beta`](docs/releases/v0.2.0-beta.md) • [`v0.3.0-beta`](docs/releases/v0.3.0-beta.md)
+  * *Serie 26.1 (Motore Base)*: [`v26.1.0`](docs/releases/v26.1.0.md) • [`v26.1.1`](docs/releases/v26.1.1.md) • [`v26.1.2`](docs/releases/v26.1.2.md) • [`v26.1.3`](docs/releases/v26.1.3.md) • [`v26.1.4`](docs/releases/v26.1.4.md)
+  * *Serie 26.2 (AutoCalibrazione & GDI)*: [`v26.2.0`](docs/releases/v26.2.0.md) • [`v26.2.1`](docs/releases/v26.2.1.md) • [`v26.2.2`](docs/releases/v26.2.2.md)
+  * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • **[`v26.3.1 (Latest)`](docs/releases/v26.3.1.md)**
 
 ---
 
 ## 🚀 Download e Installazione
 
 1. Vai nella sezione **[Releases](../../releases/latest)** su GitHub.
-2. Scarica **`PixelBot_Installer_v26.6.0.exe`**.
+2. Scarica **`PixelBot_Installer_v26.3.1.exe`**.
 3. Avvia l'installazione guidata (non richiede permessi di amministratore).
 
 ## ⌨️ Tasti Rapidi
@@ -48,10 +50,3 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
 | `F3`  | Resetta la calibrazione corrente |
 | `F4`  | Mostra / Nascondi il pannello di PixelBot |
 | `ESC` | **Stop di emergenza** immediato |
-
-## 🛠️ Compilazione per Sviluppatori (.NET 10)
-
-```powershell
-dotnet publish PixelBot.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o .
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\PixelBot_Setup.iss
-```
