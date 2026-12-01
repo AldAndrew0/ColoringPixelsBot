@@ -1,6 +1,6 @@
 [Setup]
 AppName=PixelBot
-AppVersion=26.5.0
+AppVersion=26.6.0
 AppPublisher=Andrea Alduino
 AppSupportURL=https://github.com/AldAndrew0/ColoringPixelsBot
 
@@ -10,7 +10,7 @@ DefaultGroupName=PixelBot
 
 ; Output
 OutputDir=.
-OutputBaseFilename=PixelBot_Installer_v26.5.0
+OutputBaseFilename=PixelBot_Installer_v26.6.0
 SetupIconFile=..\assets\PixelBot.ico
 
 ; Compressione
@@ -25,6 +25,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\PixelBot.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\PixelBot.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\PixelBot";    Filename: "{app}\PixelBot.exe"; IconFilename: "{app}\PixelBot.exe"

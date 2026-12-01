@@ -1,5 +1,9 @@
-# Eseguibili compilati
+# Build .NET e binari compilati
+bin/
+obj/
+publish/
 *.exe
+*.pdb
 
 # File impostazioni utente (generato a runtime, non va in versioning)
 PixelBot_Settings.ini
