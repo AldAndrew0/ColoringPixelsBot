@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.4.5] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.5.md)
+
+### Changed
+- **Restyling Completo Stile Mod Menu a 3 Colori (`src/ModMenuControls.cs`, `src/MainForm.cs`)**:
+  - Nuova palette basilare a 3 colori medio-scuri (**Grafite `#262A33/#2F343F`**, **Argento `#ECEFF4/#9EA6B4`**, **Ciano Soft `#56B6C2`**) con leggera trasparenza (`Opacity = 0.94`) e ombra morbida (`CS_DROPSHADOW`).
+  - Layout riorganizzato: tab bar a sottolineatura (`Mod Menu` | `Tasti`), barra telemetria unificata (`GRIGLIA | COLORI | PIXEL`), righe `MOD IN-GAME` con veri **Pill Toggle Switch**, card `BOT` compatta con `Velocità` inline e controlli arrotondati GDI+ personalizzati.
+
+---
+
 ## [26.4.4] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.4.md)
 
 ### Fixed & Changed

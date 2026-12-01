@@ -1,191 +1,18 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
-using System.Media;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
 namespace PixelBot;
 
-/// <summary>
-/// Controllo Dropdown 100% custom owner-drawn in stile Dark HUD.
-/// Elimina i bordi bianchi e il pulsante freccia bianco del ComboBox nativo Win32.
-/// </summary>
-internal sealed class DarkDropdown : Control
-{
-    private static readonly Color BgNormal   = Color.FromArgb(35, 39, 54);
-    private static readonly Color BgHover    = Color.FromArgb(43, 48, 66);
-    private static readonly Color BorderNorm = Color.FromArgb(48, 54, 74);
-    private static readonly Color BorderHov  = Color.FromArgb(99, 102, 241);
-    private static readonly Color TextCol    = Color.FromArgb(243, 244, 246);
-    private static readonly Color ArrowCol   = Color.FromArgb(129, 140, 248);
-
-    private readonly string[] _items;
-    private int _selectedIndex;
-    private bool _isHovered;
-    private readonly ContextMenuStrip _menu;
-
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public string SelectedItem
-    {
-        get => (_selectedIndex >= 0 && _selectedIndex < _items.Length) ? _items[_selectedIndex] : string.Empty;
-        set
-        {
-            int idx = Array.IndexOf(_items, value);
-            if (idx >= 0)
-            {
-                _selectedIndex = idx;
-                Invalidate();
-            }
-        }
-    }
-
-    public DarkDropdown(string[] items, string initialSelected)
-    {
-        _items = items;
-        _selectedIndex = Math.Max(0, Array.IndexOf(items, initialSelected));
-
-        SetStyle(ControlStyles.AllPaintingInWmPaint |
-                 ControlStyles.UserPaint |
-                 ControlStyles.OptimizedDoubleBuffer |
-                 ControlStyles.ResizeRedraw, true);
-
-        Cursor = Cursors.Hand;
-        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-
-        _menu = new ContextMenuStrip
-        {
-            ShowImageMargin = false,
-            BackColor = Color.FromArgb(26, 29, 40),
-            ForeColor = TextCol,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Regular),
-            Renderer = new DarkMenuRenderer(),
-            Padding = new Padding(1)
-        };
-
-        for (int i = 0; i < _items.Length; i++)
-        {
-            int captureIdx = i;
-            var item = new ToolStripMenuItem(_items[i])
-            {
-                ForeColor = TextCol,
-                BackColor = Color.FromArgb(26, 29, 40),
-                Padding = new Padding(4, 3, 4, 3)
-            };
-            item.Click += (_, _) =>
-            {
-                _selectedIndex = captureIdx;
-                Invalidate();
-            };
-            _menu.Items.Add(item);
-        }
-
-        MouseEnter += (_, _) => { _isHovered = true; Invalidate(); };
-        MouseLeave += (_, _) => { _isHovered = false; Invalidate(); };
-        MouseDown  += (_, e) =>
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                foreach (ToolStripItem tsi in _menu.Items)
-                    tsi.AutoSize = false;
-                int itemWidth = Math.Max(130, Width - 2);
-                foreach (ToolStripItem tsi in _menu.Items)
-                    tsi.Size = new Size(itemWidth, 26);
-
-                _menu.Show(this, new Point(0, Height));
-            }
-        };
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        using (var bgBrush = new SolidBrush(_isHovered ? BgHover : BgNormal))
-        {
-            g.FillRectangle(bgBrush, 0, 0, Width, Height);
-        }
-
-        using (var borderPen = new Pen(_isHovered ? BorderHov : BorderNorm, 1f))
-        {
-            g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1);
-        }
-
-        Rectangle textRect = new Rectangle(8, 0, Width - 26, Height);
-        TextRenderer.DrawText(
-            g,
-            SelectedItem,
-            Font,
-            textRect,
-            TextCol,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-        int cx = Width - 14;
-        int cy = Height / 2;
-        using var arrowPen = new Pen(ArrowCol, 1.8f)
-        {
-            StartCap = LineCap.Round,
-            EndCap   = LineCap.Round,
-            LineJoin = LineJoin.Round
-        };
-        g.DrawLines(arrowPen, new[]
-        {
-            new Point(cx - 4, cy - 2),
-            new Point(cx,     cy + 2),
-            new Point(cx + 4, cy - 2)
-        });
-    }
-
-    private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
-    {
-        public DarkMenuRenderer() : base(new DarkColorTable()) { }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            e.TextColor = Color.FromArgb(243, 244, 246);
-            base.OnRenderItemText(e);
-        }
-    }
-
-    private sealed class DarkColorTable : ProfessionalColorTable
-    {
-        private static readonly Color MenuBg        = Color.FromArgb(26, 29, 40);
-        private static readonly Color MenuBorderCol = Color.FromArgb(65, 72, 98);
-        private static readonly Color ItemHover     = Color.FromArgb(99, 102, 241);
-
-        public override Color ToolStripDropDownBackground => MenuBg;
-        public override Color MenuBorder => MenuBorderCol;
-        public override Color MenuItemBorder => ItemHover;
-        public override Color MenuItemSelected => ItemHover;
-        public override Color MenuItemSelectedGradientBegin => ItemHover;
-        public override Color MenuItemSelectedGradientEnd => ItemHover;
-        public override Color ImageMarginGradientBegin => MenuBg;
-        public override Color ImageMarginGradientMiddle => MenuBg;
-        public override Color ImageMarginGradientEnd => MenuBg;
-    }
-}
-
 internal sealed class MainForm : Form
 {
-    // Palette Colori Dark Minimalist HUD
-    private static readonly Color ColBg         = Color.FromArgb(18, 20, 28);
-    private static readonly Color ColCard       = Color.FromArgb(26, 29, 40);
-    private static readonly Color ColInput      = Color.FromArgb(35, 39, 54);
-    private static readonly Color ColBorder     = Color.FromArgb(48, 54, 74);
-    private static readonly Color ColAccent     = Color.FromArgb(99, 102, 241);  // Indigo
-    private static readonly Color ColAccentHov  = Color.FromArgb(129, 140, 248);
-    private static readonly Color ColSecondary  = Color.FromArgb(42, 47, 64);
-    private static readonly Color ColTextMain   = Color.FromArgb(243, 244, 246);
-    private static readonly Color ColTextMuted  = Color.FromArgb(156, 163, 175);
-    private static readonly Color ColEmerald    = Color.FromArgb(16, 185, 129);
-    private static readonly Color ColEmeraldBg  = Color.FromArgb(18, 65, 52);
-    private static readonly Color ColAmber      = Color.FromArgb(245, 158, 11);
+    private const int CS_DROPSHADOW = 0x00020000;
 
     private readonly AppConfig _config = new();
     private readonly BotEngine _bot = new();
@@ -193,7 +20,7 @@ internal sealed class MainForm : Form
     private LiveGameState? _lastState;
     private IntPtr _lastGameHwnd = IntPtr.Zero;
 
-    // Hook tastiera globale WH_KEYBOARD_LL (funziona sempre anche da finestra nascosta e sopra giochi fullscreen)
+    // Hook tastiera globale WH_KEYBOARD_LL contesto-sicuro
     private IntPtr _keyboardHookId = IntPtr.Zero;
     private NativeMethods.LowLevelKeyboardProc? _keyboardProc;
     private volatile bool _isWindowVisible = true;
@@ -207,47 +34,56 @@ internal sealed class MainForm : Form
     private volatile int _vkAuto   = (int)Keys.F1;
     private volatile int _vkReset  = (int)Keys.F2;
 
-    // System Tray Icon & Single-Instance Wakeup Event (riapre l'app cliccando sull'icona!)
+    // System Tray Icon & Single-Instance Wakeup Event
     private NotifyIcon? _trayIcon;
     private EventWaitHandle? _showWindowEvent;
     private Thread? _wakeupThread;
 
-    // Stato delle 2 Mod In-Game (senza dnSpy e senza mai chiudere il gioco)
+    // Stato delle 2 Mod In-Game (live, senza mai chiudere il gioco)
     private bool _modNoErrorsEnabled;
     private bool _modHighlighterEnabled;
     private bool _hookReady;
     private readonly System.Windows.Forms.Timer _liveSyncTimer = new();
 
-    // Navigazione Pill
-    private readonly Button _pillBot  = new();
-    private readonly Button _pillKeys = new();
-    private readonly Panel _viewBot   = new();
-    private readonly Panel _viewKeys  = new();
+    // Navigazione Tab Mod Menu
+    private ModTabButton _tabMod  = null!;
+    private ModTabButton _tabKeys = null!;
+    private readonly Panel _viewBot  = new();
+    private readonly Panel _viewKeys = new();
 
-    // Telemetria Live 100% Automatica (sola lettura — niente input manuali!)
+    // Telemetria Live 100% Automatica (sola lettura)
     private readonly Label _lblGridVal   = new();
     private readonly Label _lblColorsVal = new();
     private readonly Label _lblPixelVal  = new();
 
     // Controlli Vista Mod Menu
-    private DarkDropdown _ddSpeed = null!;
-    private Button _btnAutoCalib = null!;
-    private Button _btnReset = null!;
-    private Button _btnModNoErrors = null!;
-    private Button _btnModHighlighter = null!;
-    private readonly Label _lblStatusDot = new();
-    private readonly Label _lblCalibStatus = new();
-    private readonly Label _lblCoords = new();
-    private readonly Panel _progressTrack = new();
-    private readonly Panel _progressFill = new();
-    private readonly Label _lblProgress = new();
+    private ModToggleRow _rowModNoErrors    = null!;
+    private ModToggleRow _rowModHighlighter = null!;
+    private DarkDropdown _ddSpeed           = null!;
+    private ModButton _btnAutoCalib         = null!;
+    private ModButton _btnReset             = null!;
+    private ModButton _btnStart             = null!;
+    private readonly Label _lblStatusDot    = new();
+    private readonly Label _lblCalibStatus  = new();
+    private readonly ModProgressBar _progressBar = new();
+    private readonly Label _lblProgress     = new();
 
-    // Controlli Vista Tasti (4 Scorciatoie Interattive: F1, F2, \, N)
-    private readonly Button _btnKeyAuto   = new();
-    private readonly Button _btnKeyReset  = new();
-    private readonly Button _btnKeyStart  = new();
-    private readonly Button _btnKeyToggle = new();
-    private Button? _recordingButton;
+    // Controlli Vista Tasti
+    private ModButton _btnKeyAuto   = null!;
+    private ModButton _btnKeyReset  = null!;
+    private ModButton _btnKeyStart  = null!;
+    private ModButton _btnKeyToggle = null!;
+    private ModButton? _recordingButton;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            cp.ClassStyle |= CS_DROPSHADOW;
+            return cp;
+        }
+    }
 
     public MainForm()
     {
@@ -258,10 +94,11 @@ internal sealed class MainForm : Form
         TopMost = true;
         DoubleBuffered = true;
         KeyPreview = true;
+        Opacity = 0.94; // Leggera trasparenza stile Mod Menu (senza esagerare)
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 404);
-        BackColor = ColBg;
-        ForeColor = ColTextMain;
+        ClientSize = new Size(276, 442);
+        BackColor = ModTheme.Base;
+        ForeColor = ModTheme.Text;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular);
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "assets", "PixelBot.ico");
@@ -281,10 +118,10 @@ internal sealed class MainForm : Form
         GameModPatcher.GetCurrentModStates(managedDir, out _modNoErrorsEnabled, out _modHighlighterEnabled);
         _hookReady = GameModPatcher.EnsureHookPreinstalledSilently(out _);
 
-        BuildMinimalUi();
+        BuildModMenuUi();
         SetupTrayIcon();
         StartSingleInstanceWakeupListener();
-        UpdateModButtonsVisuals();
+        UpdateModTogglesVisuals();
         RefreshLiveTelemetryUi(requestFresh: false);
 
         _liveSyncTimer.Interval = 600;
@@ -321,25 +158,30 @@ internal sealed class MainForm : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var pen = new Pen(ColBorder, 1f);
+        using var pen = new Pen(ModTheme.Hairline, 1f);
         e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
     }
 
-    private void BuildMinimalUi()
+    private void BuildModMenuUi()
     {
-        // ── HEADER BAR DRAGGABILE CON ICONA PIXEL-ART REALE ──────────────────
+        // ── 1. HEADER BAR DRAGGABILE ──────────────────────────────────────────
         var header = new Panel
         {
             Location = new Point(1, 1),
-            Size = new Size(Width - 2, 36),
-            BackColor = ColBg,
+            Size = new Size(Width - 2, 40),
+            BackColor = ModTheme.Base,
             Cursor = Cursors.SizeAll
         };
         header.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) NativeMethods.DragWindow(Handle); };
+        header.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+        };
 
         var picIcon = new PictureBox
         {
-            Location = new Point(14, 9),
+            Location = new Point(14, 11),
             Size = new Size(18, 18),
             SizeMode = PictureBoxSizeMode.StretchImage,
             BackColor = Color.Transparent,
@@ -355,10 +197,10 @@ internal sealed class MainForm : Form
         var lblTitle = new Label
         {
             Text = "PixelBot",
-            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-            ForeColor = ColTextMain,
-            Location = new Point(36, 8),
-            Size = new Size(68, 20),
+            Font = new Font("Segoe UI", 9.75f, FontStyle.Bold),
+            ForeColor = ModTheme.Text,
+            Location = new Point(38, 10),
+            Size = new Size(64, 20),
             Cursor = Cursors.SizeAll
         };
         lblTitle.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) NativeMethods.DragWindow(Handle); };
@@ -367,212 +209,331 @@ internal sealed class MainForm : Form
         var lblBadge = new Label
         {
             Text = "v" + AppConfig.AppVersion,
-            Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-            ForeColor = ColAccentHov,
-            BackColor = ColCard,
+            Font = new Font("Segoe UI", 7.25f, FontStyle.Bold),
+            ForeColor = ModTheme.Accent,
+            BackColor = ModTheme.Surface,
             TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(106, 10),
-            Size = new Size(48, 17)
+            Location = new Point(104, 11),
+            Size = new Size(46, 17),
+            Cursor = Cursors.SizeAll
         };
         lblBadge.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) NativeMethods.DragWindow(Handle); };
         header.Controls.Add(lblBadge);
 
-        var btnHide = CreateHeaderIconButton("—", new Point(Width - 62, 6), ColSecondary);
+        var btnHide = CreateHeaderIconButton("—", new Point(Width - 62, 8));
         btnHide.Click += (_, _) => HideAppWindow();
         header.Controls.Add(btnHide);
 
-        var btnClose = CreateHeaderIconButton("✕", new Point(Width - 32, 6), Color.FromArgb(185, 28, 28));
+        var btnClose = CreateHeaderIconButton("✕", new Point(Width - 34, 8));
         btnClose.Click += (_, _) => Close();
         header.Controls.Add(btnClose);
 
         Controls.Add(header);
 
-        // ── PILL SWITCHER (Mod Menu | Scorciatoie) ────────────────────────────
-        var pillContainer = new Panel
+        // ── 2. MOD MENU TAB BAR (UNDERLINE STYLE) ─────────────────────────────
+        var tabBar = new Panel
         {
-            Location = new Point(14, 41),
-            Size = new Size(Width - 28, 30),
-            BackColor = ColCard
+            Location = new Point(1, 41),
+            Size = new Size(Width - 2, 32),
+            BackColor = ModTheme.Base
+        };
+        tabBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 0, tabBar.Height - 1, tabBar.Width, tabBar.Height - 1);
         };
 
-        ConfigurePillButton(_pillBot, "✦  Mod Menu", new Point(3, 3), new Size(120, 24), active: true);
-        _pillBot.Click += (_, _) => SwitchView(showBot: true);
+        int halfW = (Width - 2) / 2;
+        _tabMod = new ModTabButton("Mod Menu", active: true)
+        {
+            Location = new Point(0, 0),
+            Size = new Size(halfW, 31)
+        };
+        _tabMod.Click += (_, _) => SwitchView(showBot: true);
 
-        ConfigurePillButton(_pillKeys, "⌨  Scorciatoie", new Point(125, 3), new Size(120, 24), active: false);
-        _pillKeys.Click += (_, _) => SwitchView(showBot: false);
+        _tabKeys = new ModTabButton("Tasti", active: false)
+        {
+            Location = new Point(halfW, 0),
+            Size = new Size(Width - 2 - halfW, 31)
+        };
+        _tabKeys.Click += (_, _) => SwitchView(showBot: false);
 
-        pillContainer.Controls.Add(_pillBot);
-        pillContainer.Controls.Add(_pillKeys);
-        Controls.Add(pillContainer);
+        tabBar.Controls.Add(_tabMod);
+        tabBar.Controls.Add(_tabKeys);
+        Controls.Add(tabBar);
 
-        // ── VISTA 1: TELEMETRIA AUTO, SNIPER MIRATO & MOD MENU ────────────────
-        _viewBot.Location = new Point(14, 78);
-        _viewBot.Size = new Size(Width - 28, 280);
-        _viewBot.BackColor = ColBg;
+        // ── 3. VISTA 1: MOD MENU ──────────────────────────────────────────────
+        _viewBot.Location = new Point(16, 83);
+        _viewBot.Size = new Size(244, 318);
+        _viewBot.BackColor = ModTheme.Base;
 
-        // Riga 1: 3 Badge Telemetria Sola Lettura (Griglia, Colori, Dim. Pixel Quadrato)
-        _viewBot.Controls.Add(CreateTelemetryTile("GRIGLIA", _lblGridVal, "—", new Point(0, 0), new Size(78, 42)));
-        _viewBot.Controls.Add(CreateTelemetryTile("COLORI", _lblColorsVal, "—", new Point(85, 0), new Size(78, 42)));
-        _viewBot.Controls.Add(CreateTelemetryTile("PIXEL", _lblPixelVal, "—", new Point(170, 0), new Size(78, 42)));
+        // A. Barra Telemetria Unificata (GRIGLIA | COLORI | PIXEL)
+        var telemetryBar = new ModCardPanel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(244, 46)
+        };
+        telemetryBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 81, 10, 81, 36);
+            e.Graphics.DrawLine(pen, 163, 10, 163, 36);
+        };
 
-        // Riga 2: Velocità (full width — cambio colore sempre automatico)
-        _viewBot.Controls.Add(CreateMutedLabel("VELOCITÀ", new Point(2, 50), new Size(244, 14)));
+        AddTelemetryColumn(telemetryBar, "GRIGLIA", _lblGridVal,   x: 2,   w: 78);
+        AddTelemetryColumn(telemetryBar, "COLORI",  _lblColorsVal, x: 83,  w: 78);
+        AddTelemetryColumn(telemetryBar, "PIXEL",   _lblPixelVal,  x: 165, w: 77);
+        _viewBot.Controls.Add(telemetryBar);
+
+        // B. Sezione MOD IN-GAME (2 righe con Pill Toggle Switch)
+        _viewBot.Controls.Add(CreateSectionHeader("MOD IN-GAME", new Point(2, 56)));
+
+        var modCard = new ModCardPanel
+        {
+            Location = new Point(0, 73),
+            Size = new Size(244, 74)
+        };
+
+        _rowModNoErrors = new ModToggleRow("No-Errori")
+        {
+            Location = new Point(2, 2),
+            Size = new Size(240, 35),
+            ShowBottomDivider = true
+        };
+        _rowModNoErrors.Click += (_, _) => ToggleModNoErrors();
+        modCard.Controls.Add(_rowModNoErrors);
+
+        _rowModHighlighter = new ModToggleRow("Evidenziatore")
+        {
+            Location = new Point(2, 37),
+            Size = new Size(240, 35),
+            ShowBottomDivider = false
+        };
+        _rowModHighlighter.Click += (_, _) => ToggleModHighlighter();
+        modCard.Controls.Add(_rowModHighlighter);
+
+        _viewBot.Controls.Add(modCard);
+
+        // C. Sezione BOT (Velocità inline + Stato + Azioni rapide)
+        _viewBot.Controls.Add(CreateSectionHeader("BOT", new Point(2, 157)));
+
+        var botCard = new ModCardPanel
+        {
+            Location = new Point(0, 174),
+            Size = new Size(244, 96)
+        };
+        botCard.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 10, 37, botCard.Width - 10, 37);
+        };
+
+        var lblSpeed = new Label
+        {
+            Text = "Velocità",
+            Font = new Font("Segoe UI", 8.5f),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(12, 10),
+            Size = new Size(88, 18)
+        };
+        botCard.Controls.Add(lblSpeed);
 
         _ddSpeed = new DarkDropdown(new[]
         {
             "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x"
         }, _config.Speed)
         {
-            Location = new Point(0, 66),
-            Size = new Size(248, 28)
+            Location = new Point(132, 6),
+            Size = new Size(100, 25)
         };
-        _viewBot.Controls.Add(_ddSpeed);
-
-        // Card Stato Calibrazione + Pulsanti Rapidi
-        var statusCard = new Panel
-        {
-            Location = new Point(0, 102),
-            Size = new Size(248, 66),
-            BackColor = ColCard
-        };
-        statusCard.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ColBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, statusCard.Width - 1, statusCard.Height - 1);
-        };
+        botCard.Controls.Add(_ddSpeed);
 
         _lblStatusDot.Text = "●";
-        _lblStatusDot.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _lblStatusDot.ForeColor = ColAmber;
-        _lblStatusDot.Location = new Point(8, 6);
-        _lblStatusDot.Size = new Size(16, 16);
-        statusCard.Controls.Add(_lblStatusDot);
+        _lblStatusDot.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+        _lblStatusDot.ForeColor = ModTheme.TextMuted;
+        _lblStatusDot.BackColor = ModTheme.Surface;
+        _lblStatusDot.Location = new Point(11, 43);
+        _lblStatusDot.Size = new Size(14, 16);
+        botCard.Controls.Add(_lblStatusDot);
 
         _lblCalibStatus.Text = "In attesa di un disegno...";
-        _lblCalibStatus.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
-        _lblCalibStatus.ForeColor = ColTextMain;
-        _lblCalibStatus.Location = new Point(25, 6);
-        _lblCalibStatus.Size = new Size(216, 16);
-        statusCard.Controls.Add(_lblCalibStatus);
+        _lblCalibStatus.Font = new Font("Segoe UI", 8f);
+        _lblCalibStatus.ForeColor = ModTheme.Text;
+        _lblCalibStatus.BackColor = ModTheme.Surface;
+        _lblCalibStatus.Location = new Point(26, 43);
+        _lblCalibStatus.Size = new Size(206, 16);
+        botCard.Controls.Add(_lblCalibStatus);
 
-        _lblCoords.Text = "Pronto";
-        _lblCoords.Font = new Font("Segoe UI", 7.4f);
-        _lblCoords.ForeColor = ColTextMuted;
-        _lblCoords.Location = new Point(25, 22);
-        _lblCoords.Size = new Size(216, 14);
-        statusCard.Controls.Add(_lblCoords);
-
-        _btnAutoCalib = CreateFlatButton("✦  AutoCalibra", new Point(8, 39), new Size(150, 22), ColSecondary, ColBorder);
-        _btnAutoCalib.Font = new Font("Segoe UI", 7.75f, FontStyle.Bold);
+        _btnAutoCalib = new ModButton("✦  AutoCalibra", primary: false)
+        {
+            Location = new Point(10, 64),
+            Size = new Size(134, 24),
+            CornerRadius = 6f
+        };
         _btnAutoCalib.Click += (_, _) => RunAutoCalibrate(hideWindow: true);
-        statusCard.Controls.Add(_btnAutoCalib);
+        botCard.Controls.Add(_btnAutoCalib);
 
-        _btnReset = CreateFlatButton("↺  Reset", new Point(164, 39), new Size(76, 22), ColSecondary, ColBorder);
-        _btnReset.Font = new Font("Segoe UI", 7.75f, FontStyle.Bold);
+        _btnReset = new ModButton("↺  Reset", primary: false)
+        {
+            Location = new Point(150, 64),
+            Size = new Size(84, 24),
+            CornerRadius = 6f
+        };
         _btnReset.Click += (_, _) => ResetCalibration();
-        statusCard.Controls.Add(_btnReset);
+        botCard.Controls.Add(_btnReset);
 
-        _viewBot.Controls.Add(statusCard);
+        _viewBot.Controls.Add(botCard);
 
-        // ── SEZIONE MOD IN-GAME ───────────────────────────────────────────────
-        _viewBot.Controls.Add(CreateMutedLabel("MOD IN-GAME", new Point(2, 175), new Size(244, 14)));
-
-        _btnModNoErrors = CreateFlatButton("○ No-Errori: OFF", new Point(0, 192), new Size(120, 28), ColInput, ColSecondary);
-        _btnModNoErrors.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
-        _btnModNoErrors.FlatAppearance.BorderSize = 1;
-        _btnModNoErrors.FlatAppearance.BorderColor = ColBorder;
-        _btnModNoErrors.Click += (_, _) => ToggleModNoErrors();
-        _viewBot.Controls.Add(_btnModNoErrors);
-
-        _btnModHighlighter = CreateFlatButton("○ Evidenzia: OFF", new Point(128, 192), new Size(120, 28), ColInput, ColSecondary);
-        _btnModHighlighter.Font = new Font("Segoe UI", 7.6f, FontStyle.Bold);
-        _btnModHighlighter.FlatAppearance.BorderSize = 1;
-        _btnModHighlighter.FlatAppearance.BorderColor = ColBorder;
-        _btnModHighlighter.Click += (_, _) => ToggleModHighlighter();
-        _viewBot.Controls.Add(_btnModHighlighter);
-
-        // Pulsante Primario AVVIA
-        var btnStart = CreateFlatButton("▶   AVVIA", new Point(0, 232), new Size(248, 38), ColAccent, ColAccentHov);
-        btnStart.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
-        btnStart.Click += (_, _) => ToggleStartStop();
-        _viewBot.Controls.Add(btnStart);
+        // D. Pulsante Primario AVVIA / FERMA
+        _btnStart = new ModButton("▶   AVVIA", primary: true)
+        {
+            Location = new Point(0, 280),
+            Size = new Size(244, 38),
+            CornerRadius = 8f
+        };
+        _btnStart.Click += (_, _) => ToggleStartStop();
+        _viewBot.Controls.Add(_btnStart);
 
         Controls.Add(_viewBot);
 
-        // ── VISTA 2: SCORCIATOIE ──────────────────────────────────────────────
-        _viewKeys.Location = new Point(14, 78);
-        _viewKeys.Size = new Size(Width - 28, 280);
-        _viewKeys.BackColor = ColBg;
+        // ── 4. VISTA 2: TASTI ─────────────────────────────────────────────────
+        _viewKeys.Location = new Point(16, 83);
+        _viewKeys.Size = new Size(244, 318);
+        _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
-        _viewKeys.Controls.Add(CreateMutedLabel("SCORCIATOIE", new Point(2, 0), new Size(244, 14)));
+        _viewKeys.Controls.Add(CreateSectionHeader("SCORCIATOIE", new Point(2, 0)));
 
-        AddKeyRecorderRow(_viewKeys, "AutoCalibra",       _btnKeyAuto,   _config.HK_Auto,      y: 24);
-        AddKeyRecorderRow(_viewKeys, "Reset",             _btnKeyReset,  _config.HK_Reset,     y: 62);
-        AddKeyRecorderRow(_viewKeys, "Avvia / Ferma",     _btnKeyStart,  _config.HK_Start,     y: 100);
-        AddKeyRecorderRow(_viewKeys, "Mostra / Nascondi", _btnKeyToggle, _config.HK_ToggleGui, y: 138);
+        var keysCard = new ModCardPanel
+        {
+            Location = new Point(0, 18),
+            Size = new Size(244, 168)
+        };
+        keysCard.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            for (int r = 1; r < 4; r++)
+            {
+                int dy = r * 42;
+                e.Graphics.DrawLine(pen, 10, dy, keysCard.Width - 10, dy);
+            }
+        };
 
-        var btnSaveKeys = CreateFlatButton("✓   SALVA", new Point(0, 186), new Size(248, 36), ColAccent, ColAccentHov);
-        btnSaveKeys.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        _btnKeyAuto   = AddKeyRecorderRow(keysCard, "AutoCalibra",       _config.HK_Auto,      row: 0);
+        _btnKeyReset  = AddKeyRecorderRow(keysCard, "Reset",             _config.HK_Reset,     row: 1);
+        _btnKeyStart  = AddKeyRecorderRow(keysCard, "Avvia / Ferma",     _config.HK_Start,     row: 2);
+        _btnKeyToggle = AddKeyRecorderRow(keysCard, "Mostra / Nascondi", _config.HK_ToggleGui, row: 3);
+        _viewKeys.Controls.Add(keysCard);
+
+        var btnSaveKeys = new ModButton("✓   SALVA", primary: true)
+        {
+            Location = new Point(0, 200),
+            Size = new Size(244, 38),
+            CornerRadius = 8f
+        };
         btnSaveKeys.Click += (_, _) => SaveAndApplyHotkeys();
         _viewKeys.Controls.Add(btnSaveKeys);
 
         Controls.Add(_viewKeys);
 
-        // ── FOOTER: PROGRESS BAR SLIM & STATUS ────────────────────────────────
-        _progressTrack.Location = new Point(14, 366);
-        _progressTrack.Size = new Size(248, 5);
-        _progressTrack.BackColor = ColCard;
-
-        _progressFill.Location = new Point(0, 0);
-        _progressFill.Size = new Size(0, 5);
-        _progressFill.BackColor = ColAccent;
-        _progressTrack.Controls.Add(_progressFill);
-        Controls.Add(_progressTrack);
+        // ── 5. FOOTER: PROGRESS BAR SLIM & STATUS ─────────────────────────────
+        _progressBar.Location = new Point(16, 410);
+        _progressBar.Size = new Size(244, 4);
+        Controls.Add(_progressBar);
 
         UpdateFooterStatusText();
-        _lblProgress.Font = new Font("Segoe UI", 7.75f);
-        _lblProgress.ForeColor = ColTextMuted;
+        _lblProgress.Font = new Font("Segoe UI", 7.5f);
+        _lblProgress.ForeColor = ModTheme.TextMuted;
+        _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(14, 376);
-        _lblProgress.Size = new Size(248, 16);
+        _lblProgress.Location = new Point(16, 418);
+        _lblProgress.Size = new Size(244, 16);
         Controls.Add(_lblProgress);
     }
 
-    private static Panel CreateTelemetryTile(string caption, Label valLabel, string initialVal, Point loc, Size size)
+    private static Label CreateSectionHeader(string text, Point loc)
     {
-        var tile = new Panel
+        return new Label
+        {
+            Text = text,
+            Font = new Font("Segoe UI", 7f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Base,
+            Location = loc,
+            Size = new Size(200, 13)
+        };
+    }
+
+    private static ModButton CreateHeaderIconButton(string text, Point loc)
+    {
+        return new ModButton(text, primary: false)
         {
             Location = loc,
-            Size = size,
-            BackColor = ColCard
+            Size = new Size(24, 24),
+            CornerRadius = 6f,
+            Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+            CustomFill = ModTheme.Base,
+            CustomHover = ModTheme.SurfaceHover,
+            CustomText = ModTheme.TextMuted
         };
-        tile.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ColBorder, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, tile.Width - 1, tile.Height - 1);
-        };
+    }
 
+    private static void AddTelemetryColumn(Panel parent, string caption, Label valLabel, int x, int w)
+    {
         var lblCap = new Label
         {
             Text = caption,
-            Font = new Font("Segoe UI", 6.75f, FontStyle.Bold),
-            ForeColor = ColTextMuted,
+            Font = new Font("Segoe UI", 6.5f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
             TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(2, 4),
-            Size = new Size(size.Width - 4, 13)
+            Location = new Point(x, 6),
+            Size = new Size(w, 13)
         };
-        tile.Controls.Add(lblCap);
+        parent.Controls.Add(lblCap);
 
-        valLabel.Text = initialVal;
+        valLabel.Text = "—";
         valLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
-        valLabel.ForeColor = ColTextMain;
+        valLabel.ForeColor = ModTheme.Text;
+        valLabel.BackColor = ModTheme.Surface;
         valLabel.TextAlign = ContentAlignment.MiddleCenter;
-        valLabel.Location = new Point(2, 18);
-        valLabel.Size = new Size(size.Width - 4, 19);
-        tile.Controls.Add(valLabel);
+        valLabel.Location = new Point(x, 20);
+        valLabel.Size = new Size(w, 19);
+        parent.Controls.Add(valLabel);
+    }
 
-        return tile;
+    private ModButton AddKeyRecorderRow(Panel parent, string labelText, string currentKey, int row)
+    {
+        int y = row * 42;
+        var lbl = new Label
+        {
+            Text = labelText,
+            Font = new Font("Segoe UI", 8.5f),
+            ForeColor = ModTheme.Text,
+            BackColor = ModTheme.Surface,
+            Location = new Point(12, y + 12),
+            Size = new Size(134, 18)
+        };
+        parent.Controls.Add(lbl);
+
+        var keyBtn = new ModButton(currentKey.ToUpperInvariant(), primary: false)
+        {
+            Location = new Point(150, y + 8),
+            Size = new Size(82, 26),
+            CornerRadius = 6f,
+            Font = new Font("Segoe UI", 8.25f, FontStyle.Bold)
+        };
+        keyBtn.Click += (_, _) =>
+        {
+            _recordingButton = keyBtn;
+            _isRecordingKey = true;
+            keyBtn.Text = "...";
+            keyBtn.IsPrimary = true;
+            keyBtn.Invalidate();
+        };
+        parent.Controls.Add(keyBtn);
+        return keyBtn;
     }
 
     private void OnLiveSyncTick()
@@ -584,9 +545,7 @@ internal sealed class MainForm : Form
         {
             _hookReady = GameModPatcher.EnsureHookPreinstalledSilently(out string hookStatus);
             if (_hookReady && !string.IsNullOrEmpty(hookStatus))
-            {
                 _lblProgress.Text = hookStatus;
-            }
         }
 
         RefreshLiveTelemetryUi(requestFresh: false);
@@ -611,43 +570,29 @@ internal sealed class MainForm : Form
         {
             _lastGameHwnd = gameHwnd;
             double pw = state.GetPixelSquareWidth(clientRect);
-            double ph = state.GetPixelSquareHeight(clientRect);
             _lblPixelVal.Text = $"{pw.ToString("0.0", CultureInfo.InvariantCulture)}px";
 
-            _lblStatusDot.ForeColor = ColEmerald;
+            _lblStatusDot.ForeColor = ModTheme.Accent;
             _lblCalibStatus.Text = state.SelectedColorId > 0
                 ? $"Colore #{state.SelectedColorId} • {state.TargetCells.Count} pixel"
                 : $"Livello {state.Cols}×{state.Rows}";
-            _lblCoords.Text = $"Pixel: {pw.ToString("0.0", CultureInfo.InvariantCulture)}×{ph.ToString("0.0", CultureInfo.InvariantCulture)} px";
         }
         else
         {
             _lblPixelVal.Text = "auto";
-            _lblStatusDot.ForeColor = ColEmerald;
+            _lblStatusDot.ForeColor = ModTheme.Accent;
             _lblCalibStatus.Text = $"Livello {state.Cols}×{state.Rows}";
-            _lblCoords.Text = $"Colori rimasti: {state.RemainingColors}/{state.TotalColors}";
         }
 
         return true;
     }
 
-    private void UpdateModButtonsVisuals()
+    private void UpdateModTogglesVisuals()
     {
-        if (_btnModNoErrors != null)
-        {
-            _btnModNoErrors.Text = _modNoErrorsEnabled ? "● No-Errori: ON" : "○ No-Errori: OFF";
-            _btnModNoErrors.BackColor = _modNoErrorsEnabled ? ColEmeraldBg : ColInput;
-            _btnModNoErrors.ForeColor = _modNoErrorsEnabled ? ColEmerald : ColTextMuted;
-            _btnModNoErrors.FlatAppearance.BorderColor = _modNoErrorsEnabled ? ColEmerald : ColBorder;
-        }
-
-        if (_btnModHighlighter != null)
-        {
-            _btnModHighlighter.Text = _modHighlighterEnabled ? "● Evidenzia: ON" : "○ Evidenzia: OFF";
-            _btnModHighlighter.BackColor = _modHighlighterEnabled ? ColEmeraldBg : ColInput;
-            _btnModHighlighter.ForeColor = _modHighlighterEnabled ? ColEmerald : ColTextMuted;
-            _btnModHighlighter.FlatAppearance.BorderColor = _modHighlighterEnabled ? ColEmerald : ColBorder;
-        }
+        if (_rowModNoErrors != null)
+            _rowModNoErrors.Checked = _modNoErrorsEnabled;
+        if (_rowModHighlighter != null)
+            _rowModHighlighter.Checked = _modHighlighterEnabled;
     }
 
     private void ToggleModNoErrors()
@@ -664,7 +609,7 @@ internal sealed class MainForm : Form
 
     private void ApplyInGameMods()
     {
-        UpdateModButtonsVisuals();
+        UpdateModTogglesVisuals();
         if (GameModPatcher.SetModStates(_modNoErrorsEnabled, _modHighlighterEnabled, out string msg))
         {
             SoftSound.PlayClick();
@@ -684,110 +629,18 @@ internal sealed class MainForm : Form
 
     private void SwitchView(bool showBot)
     {
+        if (_recordingButton != null)
+        {
+            _recordingButton.IsPrimary = false;
+            _recordingButton.Invalidate();
+        }
         _recordingButton = null;
         _isRecordingKey = false;
-        _viewBot.Visible = showBot;
+
+        _viewBot.Visible  = showBot;
         _viewKeys.Visible = !showBot;
-        ConfigurePillButton(_pillBot,  "✦  Mod Menu",    _pillBot.Location,  _pillBot.Size,  active: showBot);
-        ConfigurePillButton(_pillKeys, "⌨  Scorciatoie", _pillKeys.Location, _pillKeys.Size, active: !showBot);
-    }
-
-    private static Button CreateHeaderIconButton(string text, Point loc, Color hoverColor)
-    {
-        var btn = new Button
-        {
-            Text = text,
-            Location = loc,
-            Size = new Size(26, 24),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = ColBg,
-            ForeColor = ColTextMuted,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
-            Cursor = Cursors.Hand,
-            TabStop = false
-        };
-        btn.FlatAppearance.BorderSize = 0;
-        btn.FlatAppearance.MouseOverBackColor = hoverColor;
-        btn.MouseEnter += (_, _) => btn.ForeColor = Color.White;
-        btn.MouseLeave += (_, _) => btn.ForeColor = ColTextMuted;
-        return btn;
-    }
-
-    private static void ConfigurePillButton(Button btn, string text, Point loc, Size size, bool active)
-    {
-        btn.Text = text;
-        btn.Location = loc;
-        btn.Size = size;
-        btn.FlatStyle = FlatStyle.Flat;
-        btn.Font = new Font("Segoe UI", 8.25f, active ? FontStyle.Bold : FontStyle.Regular);
-        btn.BackColor = active ? ColAccent : ColCard;
-        btn.ForeColor = active ? Color.White : ColTextMuted;
-        btn.Cursor = Cursors.Hand;
-        btn.TabStop = false;
-        btn.FlatAppearance.BorderSize = 0;
-        btn.FlatAppearance.MouseOverBackColor = active ? ColAccentHov : ColSecondary;
-    }
-
-    private static Label CreateMutedLabel(string text, Point loc, Size size)
-    {
-        return new Label
-        {
-            Text = text,
-            Font = new Font("Segoe UI", 7.25f, FontStyle.Bold),
-            ForeColor = ColTextMuted,
-            Location = loc,
-            Size = size
-        };
-    }
-
-    private static Button CreateFlatButton(string text, Point loc, Size size, Color bg, Color hover)
-    {
-        var btn = new Button
-        {
-            Text = text,
-            Location = loc,
-            Size = size,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = bg,
-            ForeColor = Color.White,
-            Cursor = Cursors.Hand
-        };
-        btn.FlatAppearance.BorderSize = 0;
-        btn.FlatAppearance.MouseOverBackColor = hover;
-        return btn;
-    }
-
-    private void AddKeyRecorderRow(Panel parent, string labelText, Button keyBtn, string currentKey, int y)
-    {
-        var lbl = new Label
-        {
-            Text = labelText,
-            Font = new Font("Segoe UI", 8.25f),
-            ForeColor = ColTextMain,
-            Location = new Point(2, y + 4),
-            Size = new Size(134, 20)
-        };
-        parent.Controls.Add(lbl);
-
-        keyBtn.Text = currentKey.ToUpperInvariant();
-        keyBtn.Location = new Point(140, y);
-        keyBtn.Size = new Size(108, 26);
-        keyBtn.FlatStyle = FlatStyle.Flat;
-        keyBtn.BackColor = ColInput;
-        keyBtn.ForeColor = ColAccentHov;
-        keyBtn.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
-        keyBtn.Cursor = Cursors.Hand;
-        keyBtn.FlatAppearance.BorderColor = ColBorder;
-        keyBtn.FlatAppearance.BorderSize = 1;
-        keyBtn.Click += (_, _) =>
-        {
-            _recordingButton = keyBtn;
-            _isRecordingKey = true;
-            keyBtn.Text = "Premi tasto...";
-            keyBtn.BackColor = ColAccent;
-            keyBtn.ForeColor = Color.White;
-        };
-        parent.Controls.Add(keyBtn);
+        _tabMod.Active    = showBot;
+        _tabKeys.Active   = !showBot;
     }
 
     private void OnFormKeyDown(object? sender, KeyEventArgs e)
@@ -802,52 +655,41 @@ internal sealed class MainForm : Form
         {
             _recordingButton.Text = AppConfig.FormatKeyForDisplay(e.KeyCode);
         }
-        else if (_recordingButton == _btnKeyStart)
-        {
-            _recordingButton.Text = _config.HK_Start.ToUpperInvariant();
-        }
-        else if (_recordingButton == _btnKeyAuto)
-        {
-            _recordingButton.Text = _config.HK_Auto.ToUpperInvariant();
-        }
-        else if (_recordingButton == _btnKeyReset)
-        {
-            _recordingButton.Text = _config.HK_Reset.ToUpperInvariant();
-        }
-        else if (_recordingButton == _btnKeyToggle)
-        {
-            _recordingButton.Text = _config.HK_ToggleGui.ToUpperInvariant();
-        }
+        else if (_recordingButton == _btnKeyStart)  _recordingButton.Text = _config.HK_Start.ToUpperInvariant();
+        else if (_recordingButton == _btnKeyAuto)   _recordingButton.Text = _config.HK_Auto.ToUpperInvariant();
+        else if (_recordingButton == _btnKeyReset)  _recordingButton.Text = _config.HK_Reset.ToUpperInvariant();
+        else if (_recordingButton == _btnKeyToggle) _recordingButton.Text = _config.HK_ToggleGui.ToUpperInvariant();
 
-        _recordingButton.BackColor = ColInput;
-        _recordingButton.ForeColor = ColAccentHov;
+        _recordingButton.IsPrimary = false;
+        _recordingButton.Invalidate();
         _recordingButton = null;
         _isRecordingKey = false;
-    }
-
-    private void SetProgressPercent(int pct)
-    {
-        int clamped = Math.Clamp(pct, 0, 100);
-        _progressFill.Width = (int)Math.Round((_progressTrack.Width * clamped) / 100.0);
     }
 
     private void SyncConfigFromUi()
     {
         _config.Speed = string.IsNullOrEmpty(_ddSpeed.SelectedItem) ? "1.0x" : _ddSpeed.SelectedItem;
 
-        if (!string.IsNullOrWhiteSpace(_btnKeyAuto.Text) && !_btnKeyAuto.Text.StartsWith("Premi"))
+        if (!string.IsNullOrWhiteSpace(_btnKeyAuto.Text) && _btnKeyAuto.Text != "...")
             _config.HK_Auto = _btnKeyAuto.Text.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(_btnKeyReset.Text) && !_btnKeyReset.Text.StartsWith("Premi"))
+        if (!string.IsNullOrWhiteSpace(_btnKeyReset.Text) && _btnKeyReset.Text != "...")
             _config.HK_Reset = _btnKeyReset.Text.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(_btnKeyStart.Text) && !_btnKeyStart.Text.StartsWith("Premi"))
+        if (!string.IsNullOrWhiteSpace(_btnKeyStart.Text) && _btnKeyStart.Text != "...")
             _config.HK_Start = _btnKeyStart.Text.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(_btnKeyToggle.Text) && !_btnKeyToggle.Text.StartsWith("Premi"))
+        if (!string.IsNullOrWhiteSpace(_btnKeyToggle.Text) && _btnKeyToggle.Text != "...")
             _config.HK_ToggleGui = _btnKeyToggle.Text.Trim().ToUpperInvariant();
     }
 
     private void SetupTrayIcon()
     {
-        var trayMenu = new ContextMenuStrip();
+        var trayMenu = new ContextMenuStrip
+        {
+            ShowImageMargin = false,
+            BackColor = ModTheme.Surface,
+            ForeColor = ModTheme.Text,
+            Renderer = new ModMenuRenderer()
+        };
+
         var itemToggle = new ToolStripMenuItem("Mostra / Nascondi");
         itemToggle.Click += (_, _) => ToggleGuiVisibility();
 
@@ -943,7 +785,6 @@ internal sealed class MainForm : Form
 
     private static bool IsTypingKey(int vk)
     {
-        // Lettere A-Z, cifre 0-9, barra spaziatrice e punteggiatura OEM
         if (vk >= (int)Keys.A && vk <= (int)Keys.Z) return true;
         if (vk >= (int)Keys.D0 && vk <= (int)Keys.D9) return true;
         if (vk >= (int)Keys.NumPad0 && vk <= (int)Keys.NumPad9) return true;
@@ -957,7 +798,6 @@ internal sealed class MainForm : Form
         if (nCode >= 0 && !_isRecordingKey && !_isClosing && IsHandleCreated && !IsDisposed &&
             (wParam == (IntPtr)NativeMethods.WM_KEYDOWN || wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN))
         {
-            // Non interferire mai con scorciatoie di sistema (Ctrl+N, Alt+F4, ecc.)
             if (NativeMethods.IsKeyDown(Keys.ControlKey) || NativeMethods.IsKeyDown(Keys.Menu))
                 return NativeMethods.CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
 
@@ -975,8 +815,9 @@ internal sealed class MainForm : Form
                 BeginInvoke(new Action(() =>
                 {
                     _bot.Stop();
-                    SetProgressPercent(0);
-                    _lblProgress.Text = "🛑 Stop di emergenza (ESC)";
+                    _progressBar.Percent = 0;
+                    _btnStart.Text = "▶   AVVIA";
+                    _lblProgress.Text = "Stop di emergenza (ESC)";
                     SoftSound.PlayStop();
                     ShowAppWindow();
                 }));
@@ -988,7 +829,6 @@ internal sealed class MainForm : Form
                 IntPtr fg = NativeMethods.GetForegroundWindow();
                 bool isGameOrBot = (fg == Handle) || NativeMethods.IsColoringPixelsWindow(fg, _lastGameHwnd);
 
-                // Toggle (N): attivo su Coloring Pixels / PixelBot (oppure ovunque se è un tasto non-testuale come F4-F12)
                 if (isToggle && (isGameOrBot || !IsTypingKey(_vkToggle)))
                 {
                     if (now - _lastHotkeyTick > 140)
@@ -996,11 +836,9 @@ internal sealed class MainForm : Form
                         _lastHotkeyTick = now;
                         BeginInvoke(new Action(ToggleGuiVisibility));
                     }
-                    // Consuma il tasto per evitare che scriva "n" o rinomini file/icone
                     return (IntPtr)1;
                 }
 
-                // Avvia/Ferma (\): attivo se il bot sta girando oppure su Coloring Pixels / PixelBot
                 if (isStart && (_bot.IsRunning || isGameOrBot))
                 {
                     if (now - _lastHotkeyTick > 140)
@@ -1011,7 +849,6 @@ internal sealed class MainForm : Form
                     return (IntPtr)1;
                 }
 
-                // F1 (AutoCalibra) e F2 (Reset): attivi SOLO a finestra visibile E su gioco/PixelBot (mai su Desktop/Esplora File)
                 if (_isWindowVisible && isGameOrBot && isAuto)
                 {
                     if (now - _lastHotkeyTick > 140)
@@ -1094,9 +931,8 @@ internal sealed class MainForm : Form
         _lblGridVal.Text   = "—";
         _lblColorsVal.Text = "—";
         _lblPixelVal.Text  = "—";
-        _lblStatusDot.ForeColor = ColAmber;
+        _lblStatusDot.ForeColor = ModTheme.TextMuted;
         _lblCalibStatus.Text = "Calibrazione resettata";
-        _lblCoords.Text = "Pronto";
         SoftSound.PlayClick();
     }
 
@@ -1108,29 +944,27 @@ internal sealed class MainForm : Form
         SyncConfigFromUi();
 
         if (hideWindow && Visible)
-        {
             HideAppWindow();
-        }
 
         IntPtr gameHwnd = NativeMethods.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
             SoftSound.PlayStop();
-            _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
-            _lblCalibStatus.Text = "Finestra Coloring Pixels non trovata!";
+            _lblStatusDot.ForeColor = ModTheme.TextMuted;
+            _lblCalibStatus.Text = "Coloring Pixels non aperto";
             ShowAppWindow();
             return false;
         }
 
         _lastGameHwnd = gameHwnd;
         NativeMethods.SetForegroundWindow(gameHwnd);
-        System.Threading.Thread.Sleep(70);
+        Thread.Sleep(70);
 
         if (!RefreshLiveTelemetryUi(requestFresh: true) || _lastState == null)
         {
             SoftSound.PlayStop();
-            _lblStatusDot.ForeColor = Color.FromArgb(239, 68, 68);
-            _lblCalibStatus.Text = "Apri un disegno nel gioco prima di calibrare";
+            _lblStatusDot.ForeColor = ModTheme.TextMuted;
+            _lblCalibStatus.Text = "Apri un disegno nel gioco";
             ShowAppWindow();
             return false;
         }
@@ -1147,8 +981,9 @@ internal sealed class MainForm : Form
         if (_bot.IsRunning)
         {
             _bot.Stop();
-            SetProgressPercent(0);
-            _lblProgress.Text = "🛑 Fermato";
+            _progressBar.Percent = 0;
+            _btnStart.Text = "▶   AVVIA";
+            _lblProgress.Text = "Fermato";
             SoftSound.PlayStop();
             ShowAppWindow();
             return;
@@ -1158,20 +993,19 @@ internal sealed class MainForm : Form
         _config.SaveSettingsOnly();
 
         if (Visible)
-        {
             HideAppWindow();
-        }
 
         IntPtr gameHwnd = NativeMethods.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
             SoftSound.PlayStop();
-            _lblProgress.Text = "❌ Apri Coloring Pixels prima di avviare!";
+            _lblProgress.Text = "Apri Coloring Pixels prima di avviare";
             ShowAppWindow();
             return;
         }
 
         _lastGameHwnd = gameHwnd;
+        _btnStart.Text = "■   FERMA";
         _bot.StartTargeted(_lastGameHwnd, _config.Speed);
     }
 
@@ -1184,7 +1018,7 @@ internal sealed class MainForm : Form
         }
 
         int pct = (int)Math.Round(((double)(currentColor - 1) / Math.Max(1, totalColors)) * 100.0);
-        SetProgressPercent(pct);
+        _progressBar.Percent = pct;
         _lblProgress.Text = statusText;
     }
 
@@ -1196,16 +1030,15 @@ internal sealed class MainForm : Form
             return;
         }
 
-        SetProgressPercent(completed ? 100 : 0);
-        _lblProgress.Text = completed
-            ? $"✅ Disegno completato al 100%!"
-            : message;
+        _btnStart.Text = "▶   AVVIA";
+        _progressBar.Percent = completed ? 100 : 0;
+        _lblProgress.Text = completed ? "Completato al 100%" : message;
+
         if (completed)
             SoftSound.PlayComplete();
         else
             SoftSound.PlayStop();
 
-        // Riapre automaticamente il pannello a fine lavoro o in caso di errore così è subito pronto
         ShowAppWindow();
     }
 }
