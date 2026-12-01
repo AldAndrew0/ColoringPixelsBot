@@ -1,15 +1,5 @@
 ; ==============================================================================
-; BOT.AHK — Motore v26.5.0 con Pre-Scansione Matrice 2D in RAM via GDI
-;
-; Innovazioni rispetto alle versioni precedenti:
-; 1. Pre-scansione GDI unica (< 10 ms) prima del loop colori: costruisce la
-;    matrice booleana GridMap[r][c] e i segmenti contigui RowSegments[r].
-; 2. ZERO chiamate PixelGetColor durante il disegno (nessun rallentamento DWM)
-;    e nessun conflitto con le celle già colorate di nero durante la partita.
-; 3. Ciclo 1 a segmenti completi: nessuna riga viene saltata per errore su
-;    forme sottili o decentrate, e Direzione si inverte solo sulle righe attive.
-; 4. Protezione finestra attiva e Stop istantaneo non bloccante (tasto Start o Esc).
-; 5. Cambio colore configurabile a fine passata (Auto, Rotellina, Freccia DX).
+; BOT.AHK — Motore con Auto-Hide della GUI, AutoCalibrazione e Pre-Scansione GDI
 ; ==============================================================================
 
 EmergencyStop() {
@@ -20,7 +10,7 @@ EmergencyStop() {
         ProgressBar.Value   := 0
         LabelProgress.Value := "🛑 Fermato (ESC)"
         SoundBeep 400, 150
-        ShowTempTip("🛑 STOP DI EMERGENZA", 1200)
+        ShowTempTip("🛑 STOP DI EMERGENZA (F4 per aprire il pannello)", 2000)
     }
 }
 
@@ -34,7 +24,7 @@ _CheckSafetyGuard(requireGameWindow) {
         ProgressBar.Value   := 0
         LabelProgress.Value := "⚠️ Pausa: finestra persa"
         SoundBeep 300, 250
-        ShowTempTip("⚠️ Bot fermato: la finestra di Coloring Pixels non è più in primo piano!", 3000)
+        ShowTempTip("⚠️ Bot fermato: Coloring Pixels non è più in primo piano!", 3000)
         return false
     }
     return true
@@ -64,21 +54,7 @@ _BuildDrawableGrid(Colonne, Righe, Passo_X, Passo_Y, &GridMap, &RowSegments) {
     capW := (X_Max - X_Min) + padX * 2 + 1
     capH := (Y_Max - Y_Min) + padY * 2 + 1
 
-    ; Nasconde brevemente la GUI solo se si sovrappone all'area di cattura
-    guiHid := false
-    if WinExist("ahk_id " MainGui.Hwnd) {
-        WinGetPos(&gx, &gy, &gw, &gh, "ahk_id " MainGui.Hwnd)
-        if !(gx + gw < capX || gx > capX + capW || gy + gh < capY || gy > capY + capH) {
-            guiHid := true
-            MainGui.Hide()
-            Sleep 45
-        }
-    }
-
     snap := CaptureScreenRegion(capX, capY, capW, capH)
-
-    if (guiHid)
-        MainGui.Show("NoActivate")
 
     GridMap     := []
     RowSegments := []
@@ -116,8 +92,6 @@ _BuildDrawableGrid(Colonne, Righe, Passo_X, Passo_Y, &GridMap, &RowSegments) {
         RowSegments.Push(segs)
     }
 
-    ; Fallback di sicurezza: se per qualche motivo il livello era completamente scuro,
-    ; abilita tutte le celle per non bloccare il disegno
     if (totalDrawable == 0) {
         GridMap     := []
         RowSegments := []
@@ -132,7 +106,7 @@ _BuildDrawableGrid(Colonne, Righe, Passo_X, Passo_Y, &GridMap, &RowSegments) {
 }
 
 StartBot() {
-    Global on, X_Min, Y_Min, X_Max, Y_Max, Calibrato, CalibMode, IsWaiting
+    Global on, X_Min, Y_Min, X_Max, Y_Max, Calibrato, IsWaiting
     if (IsWaiting)
         return
 
@@ -143,13 +117,7 @@ StartBot() {
         ProgressBar.Value   := 0
         LabelProgress.Value := "🛑 Fermato"
         SoundBeep 400, 150
-        ShowTempTip("🛑 BOT FERMATO", 1000)
-        return
-    }
-
-    if (!Calibrato) {
-        SoundBeep 200, 300
-        ShowTempTip("❌ ERRORE: Calibra prima il canvas (F5 o F1/F2)!", 2000)
+        ShowTempTip("🛑 BOT FERMATO (F4 per mostrare il pannello)", 1800)
         return
     }
 
@@ -157,14 +125,14 @@ StartBot() {
     Colonne := 0, Righe := 0
     if !ParseGridDimensions(&Colonne, &Righe) {
         SoundBeep 200, 300
-        ShowTempTip("❌ Griglia non valida! Usa il formato NxM (es. 32x32 o 50x30, min 2x2).", 2000)
+        ShowTempTip("❌ Griglia non valida! Usa il formato NxM (es. 32x32 o 100x100, min 2x2).", 2500)
         return
     }
 
     rawColors := Trim(ColoriEdit.Value)
-    if !IsInteger(rawColors) || Integer(rawColors) < 1 {
+    if (!IsInteger(rawColors) || Integer(rawColors) < 1) {
         SoundBeep 200, 300
-        ShowTempTip("❌ Numero di colori non valido! Inserisci un intero >= 1.", 2000)
+        ShowTempTip("❌ Numero di colori non valido! Inserisci un intero >= 1.", 2500)
         return
     }
     NumColori := Integer(rawColors)
@@ -172,9 +140,17 @@ StartBot() {
     ; Salva automaticamente le impostazioni correnti su INI
     SaveSettingsOnly()
 
-    ; Se calibrato con AutoCalibra, riallinea i centri cella alle dimensioni attuali della griglia
-    if (CalibMode == "auto")
+    ; Nasconde IMMEDIATAMENTE la finestra del bot così che si veda solo il gioco!
+    MainGui.Hide()
+    ToolTip ""
+
+    ; Se non è ancora calibrato, esegue automaticamente AutoCalibrate!
+    if (!Calibrato) {
+        if !AutoCalibrate(true)
+            return
+    } else {
         SyncAutoCentersWithGrid()
+    }
 
     Passo_X := (X_Max - X_Min) / (Colonne - 1)
     Passo_Y := (Y_Max - Y_Min) / (Righe - 1)
@@ -204,12 +180,11 @@ StartBot() {
     requireGameWin := false
     if WinExist(GAME_WIN) {
         try WinActivate(GAME_WIN)
-        Sleep 40
+        Sleep 60
         requireGameWin := WinActive(GAME_WIN) != 0
     }
 
-    ; --- Pre-scansione GDI unica della griglia prima di iniziare a colorare ---
-    LabelProgress.Value := "🔍 Analisi griglia GDI..."
+    ; --- Pre-scansione GDI unica della griglia (con GUI già nascosta!) ---
     GridMap := [], RowSegments := []
     _BuildDrawableGrid(Colonne, Righe, Passo_X, Passo_Y, &GridMap, &RowSegments)
 
@@ -257,7 +232,6 @@ StartBot() {
             Y_Cur := Round((r == Righe) ? Y_Max : Y_Min + ((r - 1) * Passo_Y))
 
             if (Direzione == 1) {
-                ; Da sinistra a destra attraverso tutti i segmenti disegnabili della riga
                 For seg in segs {
                     if !_CheckSafetyGuard(requireGameWin)
                         break
@@ -282,14 +256,12 @@ StartBot() {
                             Sleep SleepVal
                     }
 
-                    ; Se ci sono altri segmenti separati da buchi neri sulla stessa riga, alza il click
                     if (segs.Length > 1) {
                         Click "Up"
                         InDrag := false
                     }
                 }
             } else {
-                ; Da destra a sinistra attraverso i segmenti in ordine inverso
                 idx := segs.Length
                 while (idx >= 1) {
                     if !_CheckSafetyGuard(requireGameWin)
@@ -420,7 +392,6 @@ StartBot() {
             }
         }
 
-        ; Cambio colore attivo opzionale a fine passata
         if (on && Colore_Attuale < NumColori)
             _AdvanceToNextColor(ColorSwitchMode)
     }
@@ -432,6 +403,6 @@ StartBot() {
         ProgressBar.Value   := 100
         LabelProgress.Value := "✅ Completato!"
         SoundBeep 1500, 300
-        ShowTempTip("🎉 LAVORO FINITO!", 3000)
+        ShowTempTip("🎉 LAVORO FINITO! (Premi F4 per riaprire il pannello)", 3500)
     }
 }
