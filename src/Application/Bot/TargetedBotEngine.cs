@@ -34,6 +34,7 @@ internal sealed class TargetedBotEngine : IBotEngine
 
     public void Stop()
     {
+        _modService.StopInEngine();
         if (!_isRunning)
             return;
 
@@ -56,6 +57,88 @@ internal sealed class TargetedBotEngine : IBotEngine
             Priority = ThreadPriority.Highest
         };
         _workerThread.Start();
+    }
+
+    public void StartInEngine(string speedPreset, bool activeColorOnly)
+    {
+        if (_isRunning)
+        {
+            Stop();
+            return;
+        }
+
+        int pixelsPerFrame = GetInEnginePixelsPerFrame(speedPreset);
+        if (!_modService.StartInEngine(pixelsPerFrame, activeColorOnly, out string err))
+        {
+            Finished?.Invoke(err, false);
+            return;
+        }
+
+        _isRunning = true;
+        _workerThread = new Thread(() => RunInEngineMonitorLoop(activeColorOnly))
+        {
+            IsBackground = true
+        };
+        _workerThread.Start();
+    }
+
+    private static int GetInEnginePixelsPerFrame(string speedPreset) => AppSettings.NormalizeSpeed(speedPreset) switch
+    {
+        "0.50x"      => 2,
+        "0.75x"      => 5,
+        "1.0x"       => 12,
+        "1.25x"      => 25,
+        "1.50x"      => 50,
+        "2.0x"       => 100,
+        "3.0x"       => 250,
+        "Istantaneo" => 999999,
+        _            => 12
+    };
+
+    private void RunInEngineMonitorLoop(bool activeColorOnly)
+    {
+        try
+        {
+            // Attesa breve iniziale perché Unity processi pb_engine.cmd
+            Thread.Sleep(160);
+
+            while (_isRunning)
+            {
+                if (_modService.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 200) && state != null)
+                {
+                    if (state.RemainingColors <= 0)
+                    {
+                        _modService.StopInEngine();
+                        _isRunning = false;
+                        Finished?.Invoke("Completato al 100%", true);
+                        return;
+                    }
+
+                    int completedColors = Math.Max(0, state.TotalColors - state.RemainingColors);
+                    int currentIdx = Math.Min(state.TotalColors, completedColors + 1);
+                    string label = activeColorOnly
+                        ? $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px)"
+                        : $"In-Engine #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}";
+                    ProgressChanged?.Invoke(currentIdx, state.TotalColors, label);
+                }
+
+                if (!_modService.IsInEngineCommandActive())
+                {
+                    _isRunning = false;
+                    string doneMsg = activeColorOnly ? "Colore completato" : "Completato al 100%";
+                    Finished?.Invoke(doneMsg, true);
+                    return;
+                }
+
+                Thread.Sleep(130);
+            }
+        }
+        finally
+        {
+            if (!_isRunning)
+                _modService.StopInEngine();
+            _isRunning = false;
+        }
     }
 
     private static void GetTargetedTimings(

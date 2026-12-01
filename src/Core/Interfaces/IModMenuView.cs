@@ -11,12 +11,14 @@ internal interface IModMenuView
     IntPtr WindowHandle { get; }
     bool IsWindowVisible { get; }
     bool IsRecordingKey { get; }
+    string SelectedEngineMode { get; }
     string SelectedSpeed { get; }
 
     event Action? ViewShown;
     event Action? ViewClosing;
     event Action? ToggleNoErrorsRequested;
     event Action? ToggleHighlighterRequested;
+    event Action? CompleteActiveColorRequested;
     event Action? AutoCalibrateRequested;
     event Action? ResetCalibrationRequested;
     event Action? StartStopRequested;

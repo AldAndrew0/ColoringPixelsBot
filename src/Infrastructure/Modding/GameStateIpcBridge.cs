@@ -15,6 +15,28 @@ internal sealed class GameStateIpcBridge
     public const string FlagFileHighlighter = "pb_highlight.flag";
     public const string FlagFileSyncReq     = "pb_sync_req.flag";
     public const string StateFileName       = "pb_state.txt";
+    public const string EngineCmdFileName   = "pb_engine.cmd";
+
+    public void WriteEngineCommand(string managedDir, int pixelsPerFrame, bool activeColorOnly)
+    {
+        int clamped = Math.Clamp(pixelsPerFrame, 1, 999999);
+        int encoded = activeColorOnly ? (1_000_000 + clamped) : clamped;
+        File.WriteAllText(Path.Combine(managedDir, EngineCmdFileName), encoded.ToString());
+    }
+
+    public void ClearEngineCommand(string managedDir)
+    {
+        string path = Path.Combine(managedDir, EngineCmdFileName);
+        if (File.Exists(path))
+        {
+            try { File.Delete(path); } catch { }
+        }
+    }
+
+    public bool IsEngineCommandActive(string managedDir)
+    {
+        return File.Exists(Path.Combine(managedDir, EngineCmdFileName));
+    }
 
     public ModStates ReadModFlags(string? managedDir)
     {

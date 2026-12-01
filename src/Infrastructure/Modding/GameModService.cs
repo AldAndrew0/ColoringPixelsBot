@@ -46,23 +46,75 @@ internal sealed class GameModService : IGameModService
         if (string.IsNullOrEmpty(managedDir))
             return false;
 
-        if (_patcher.IsHookV3Installed(managedDir))
+        if (_patcher.IsHookV4Installed(managedDir))
             return true;
 
         if (_locator.IsGameRunning())
         {
-            status = "Hook in attesa: si aggiorna alla chiusura del gioco";
+            status = "Riavvia il gioco 1 volta per attivare In-Engine";
             return false;
         }
 
         if (_patcher.InstallOrUpgradeIlHook(managedDir, out string err))
         {
-            status = "Mod Menu pronto";
+            status = "Mod Menu & In-Engine pronti";
             return true;
         }
 
         status = "Errore pre-patch: " + err;
         return false;
+    }
+
+    public bool IsInEngineReady()
+    {
+        string? managedDir = _locator.FindManagedDirectory();
+        return !string.IsNullOrEmpty(managedDir) && _patcher.IsHookV4Installed(managedDir);
+    }
+
+    public bool StartInEngine(int pixelsPerFrame, bool activeColorOnly, out string statusMessage)
+    {
+        statusMessage = string.Empty;
+        string? managedDir = _locator.FindManagedDirectory();
+        if (string.IsNullOrEmpty(managedDir))
+        {
+            statusMessage = "Cartella Coloring Pixels non trovata";
+            return false;
+        }
+
+        if (!_patcher.IsHookV4Installed(managedDir))
+        {
+            if (!_locator.IsGameRunning() && _patcher.InstallOrUpgradeIlHook(managedDir, out _))
+            {
+                statusMessage = "Hook aggiornato: avvia il gioco";
+                return false;
+            }
+            statusMessage = "Riavvia il gioco 1 volta per In-Engine";
+            return false;
+        }
+
+        try
+        {
+            _ipc.WriteEngineCommand(managedDir, pixelsPerFrame, activeColorOnly);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Errore avvio In-Engine: " + ex.Message;
+            return false;
+        }
+    }
+
+    public void StopInEngine()
+    {
+        string? managedDir = _locator.FindManagedDirectory();
+        if (!string.IsNullOrEmpty(managedDir))
+            _ipc.ClearEngineCommand(managedDir);
+    }
+
+    public bool IsInEngineCommandActive()
+    {
+        string? managedDir = _locator.FindManagedDirectory();
+        return !string.IsNullOrEmpty(managedDir) && _ipc.IsEngineCommandActive(managedDir);
     }
 
     public bool SetModStates(ModStates states, out string statusMessage)

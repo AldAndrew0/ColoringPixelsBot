@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.0] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.0.md)
+
+### Added
+- **Major #5 — Motore In-Engine a Mouse Libero (`Hook v4.0` in `AssemblyIlPatcher.cs`, `TargetedBotEngine.cs`, `GameModService.cs`, `MainForm.cs`)**:
+  - Colorazione nativa direttamente dentro `ClickTest::Update()` (`PB_InEngineStep`) con **mouse libero** e supporto **background/Alt+Tab** (`Application.runInBackground = true`), preservando salvataggio, tavolozza, statistiche e animazione timelapse GIF.
+  - Nuovo selettore **`Motore`** (`In-Engine` / `Cursore`), nuova velocità **`Istantaneo`** e pulsante rapido **`⚡ Colore`** per completare istantaneamente solo il numero selezionato.
+
+---
+
 ## [26.4.6] - 2026-12-01 — [Scheda Completa](docs/releases/v26.4.6.md)
 
 ### Changed & Removed

@@ -70,15 +70,16 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private void WireEvents()
     {
-        _view.ViewShown                 += OnViewShown;
-        _view.ViewClosing               += OnViewClosing;
-        _view.ToggleNoErrorsRequested   += OnToggleNoErrors;
-        _view.ToggleHighlighterRequested += OnToggleHighlighter;
-        _view.AutoCalibrateRequested    += () => RunAutoCalibrate(hideWindow: true);
-        _view.ResetCalibrationRequested += OnResetCalibration;
-        _view.StartStopRequested        += OnToggleStartStop;
-        _view.SaveHotkeysRequested      += OnSaveHotkeys;
-        _view.ToggleVisibilityRequested += OnToggleVisibility;
+        _view.ViewShown                    += OnViewShown;
+        _view.ViewClosing                  += OnViewClosing;
+        _view.ToggleNoErrorsRequested      += OnToggleNoErrors;
+        _view.ToggleHighlighterRequested   += OnToggleHighlighter;
+        _view.CompleteActiveColorRequested += OnCompleteActiveColor;
+        _view.AutoCalibrateRequested       += () => RunAutoCalibrate(hideWindow: true);
+        _view.ResetCalibrationRequested    += OnResetCalibration;
+        _view.StartStopRequested           += OnToggleStartStop;
+        _view.SaveHotkeysRequested         += OnSaveHotkeys;
+        _view.ToggleVisibilityRequested    += OnToggleVisibility;
 
         _bot.ProgressChanged += OnBotProgressChanged;
         _bot.Finished        += OnBotFinished;
@@ -233,7 +234,8 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private void OnSaveHotkeys()
     {
-        _settings.Speed = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
+        _settings.EngineMode = AppSettings.NormalizeEngineMode(_view.SelectedEngineMode);
+        _settings.Speed      = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
         _settings = _view.ReadHotkeysFromView(_settings);
         _configStore.SaveAll(_settings);
         _keyboardHook.UpdateBindings(_settings);
@@ -289,6 +291,24 @@ internal sealed class ModMenuPresenter : IDisposable
         return true;
     }
 
+    private void OnCompleteActiveColor()
+    {
+        if (_bot.IsRunning)
+            return;
+
+        IntPtr gameHwnd = _input.FindGameWindow();
+        if (gameHwnd == IntPtr.Zero)
+        {
+            _sound.PlayStop();
+            _view.SetFooterText("Apri Coloring Pixels prima");
+            return;
+        }
+
+        _lastGameHwnd = gameHwnd;
+        _view.SetRunningState(true);
+        _bot.StartInEngine("Istantaneo", activeColorOnly: true);
+    }
+
     private void OnToggleStartStop()
     {
         if (_view.IsRecordingKey)
@@ -305,7 +325,8 @@ internal sealed class ModMenuPresenter : IDisposable
             return;
         }
 
-        _settings.Speed = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
+        _settings.EngineMode = AppSettings.NormalizeEngineMode(_view.SelectedEngineMode);
+        _settings.Speed      = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
         _configStore.SaveSpeed(_settings);
 
         IntPtr gameHwnd = _input.FindGameWindow();
@@ -318,7 +339,16 @@ internal sealed class ModMenuPresenter : IDisposable
         }
 
         _lastGameHwnd = gameHwnd;
-        // Trasferisci il focus a Coloring Pixels PRIMA di nascondere PixelBot!
+
+        if (_settings.EngineMode == "In-Engine")
+        {
+            // Motore In-Engine: mouse completamente libero, resta visibile il progresso live!
+            _view.SetRunningState(true);
+            _bot.StartInEngine(_settings.Speed, activeColorOnly: false);
+            return;
+        }
+
+        // Modalità Cursore (Sniper): trasferisci il focus a Coloring Pixels PRIMA di nascondere PixelBot
         _input.ActivateWindow(gameHwnd);
         if (_view.IsWindowVisible)
             _view.HideAppWindow();

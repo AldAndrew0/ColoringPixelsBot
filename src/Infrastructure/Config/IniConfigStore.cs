@@ -20,7 +20,8 @@ internal sealed class IniConfigStore : IConfigStore
     {
         var settings = new AppSettings
         {
-            Speed = AppSettings.NormalizeSpeed(ReadIni("Settings", "Speed", "1.0x"))
+            EngineMode = AppSettings.NormalizeEngineMode(ReadIni("Settings", "EngineMode", "In-Engine")),
+            Speed      = AppSettings.NormalizeSpeed(ReadIni("Settings", "Speed", "1.0x"))
         };
 
         string hkLayoutVersion = ReadIni("Hotkeys", "LayoutVersion", "1");
@@ -45,7 +46,8 @@ internal sealed class IniConfigStore : IConfigStore
 
     public void SaveSpeed(AppSettings settings)
     {
-        WriteIni("Settings", "Speed", AppSettings.NormalizeSpeed(settings.Speed));
+        WriteIni("Settings", "EngineMode", AppSettings.NormalizeEngineMode(settings.EngineMode));
+        WriteIni("Settings", "Speed",      AppSettings.NormalizeSpeed(settings.Speed));
     }
 
     public void SaveAll(AppSettings settings)

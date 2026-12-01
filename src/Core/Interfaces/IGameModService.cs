@@ -9,4 +9,9 @@ internal interface IGameModService
     bool SetModStates(ModStates states, out string statusMessage);
     bool TryReadLiveGameState(out LiveGameState? state);
     bool RequestAndReadLiveState(out LiveGameState? state, int timeoutMs = 180);
+
+    bool IsInEngineReady();
+    bool StartInEngine(int pixelsPerFrame, bool activeColorOnly, out string statusMessage);
+    void StopInEngine();
+    bool IsInEngineCommandActive();
 }

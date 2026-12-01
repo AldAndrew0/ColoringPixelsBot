@@ -35,7 +35,9 @@ internal sealed class MainForm : Form, IModMenuView
 
     private ModToggleRow _rowModNoErrors    = null!;
     private ModToggleRow _rowModHighlighter = null!;
+    private DarkDropdown _ddEngineMode      = null!;
     private DarkDropdown _ddSpeed           = null!;
+    private ModButton _btnCompleteColor     = null!;
     private ModButton _btnAutoCalib         = null!;
     private ModButton _btnReset             = null!;
     private ModButton _btnStart             = null!;
@@ -53,12 +55,14 @@ internal sealed class MainForm : Form, IModMenuView
     public IntPtr WindowHandle => IsHandleCreated ? Handle : IntPtr.Zero;
     public bool IsWindowVisible => _isWindowVisible;
     public bool IsRecordingKey => _isRecordingKey;
+    public string SelectedEngineMode => _ddEngineMode?.SelectedItem ?? "In-Engine";
     public string SelectedSpeed => _ddSpeed?.SelectedItem ?? "1.0x";
 
     public event Action? ViewShown;
     public event Action? ViewClosing;
     public event Action? ToggleNoErrorsRequested;
     public event Action? ToggleHighlighterRequested;
+    public event Action? CompleteActiveColorRequested;
     public event Action? AutoCalibrateRequested;
     public event Action? ResetCalibrationRequested;
     public event Action? StartStopRequested;
@@ -86,7 +90,7 @@ internal sealed class MainForm : Form, IModMenuView
         KeyPreview = true;
         Opacity = 0.94;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 442);
+        ClientSize = new Size(276, 476);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular);
@@ -241,7 +245,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 3. Vista 1: Mod Menu
         _viewBot.Location = new Point(16, 83);
-        _viewBot.Size = new Size(244, 318);
+        _viewBot.Size = new Size(244, 352);
         _viewBot.BackColor = ModTheme.Base;
 
         var telemetryBar = new ModCardPanel
@@ -294,13 +298,32 @@ internal sealed class MainForm : Form, IModMenuView
         var botCard = new ModCardPanel
         {
             Location = new Point(0, 174),
-            Size = new Size(244, 96)
+            Size = new Size(244, 130)
         };
         botCard.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 10, 37, botCard.Width - 10, 37);
+            e.Graphics.DrawLine(pen, 10, 36, botCard.Width - 10, 36);
+            e.Graphics.DrawLine(pen, 10, 72, botCard.Width - 10, 72);
         };
+
+        var lblEngine = new Label
+        {
+            Text = "Motore",
+            Font = new Font("Segoe UI", 8.5f),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(12, 9),
+            Size = new Size(88, 18)
+        };
+        botCard.Controls.Add(lblEngine);
+
+        _ddEngineMode = new DarkDropdown(new[] { "In-Engine", "Cursore" }, "In-Engine")
+        {
+            Location = new Point(124, 5),
+            Size = new Size(108, 25)
+        };
+        botCard.Controls.Add(_ddEngineMode);
 
         var lblSpeed = new Label
         {
@@ -308,15 +331,15 @@ internal sealed class MainForm : Form, IModMenuView
             Font = new Font("Segoe UI", 8.5f),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(12, 10),
+            Location = new Point(12, 45),
             Size = new Size(88, 18)
         };
         botCard.Controls.Add(lblSpeed);
 
-        _ddSpeed = new DarkDropdown(new[] { "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x" }, "1.0x")
+        _ddSpeed = new DarkDropdown(new[] { "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x", "Istantaneo" }, "1.0x")
         {
-            Location = new Point(132, 6),
-            Size = new Size(100, 25)
+            Location = new Point(124, 41),
+            Size = new Size(108, 25)
         };
         botCard.Controls.Add(_ddSpeed);
 
@@ -324,7 +347,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblStatusDot.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
         _lblStatusDot.ForeColor = ModTheme.TextMuted;
         _lblStatusDot.BackColor = ModTheme.Surface;
-        _lblStatusDot.Location = new Point(11, 43);
+        _lblStatusDot.Location = new Point(11, 78);
         _lblStatusDot.Size = new Size(14, 16);
         botCard.Controls.Add(_lblStatusDot);
 
@@ -332,23 +355,32 @@ internal sealed class MainForm : Form, IModMenuView
         _lblCalibStatus.Font = new Font("Segoe UI", 8f);
         _lblCalibStatus.ForeColor = ModTheme.Text;
         _lblCalibStatus.BackColor = ModTheme.Surface;
-        _lblCalibStatus.Location = new Point(26, 43);
+        _lblCalibStatus.Location = new Point(26, 78);
         _lblCalibStatus.Size = new Size(206, 16);
         botCard.Controls.Add(_lblCalibStatus);
 
-        _btnAutoCalib = new ModButton("✦  AutoCalibra", primary: false)
+        _btnCompleteColor = new ModButton("⚡ Colore", primary: false)
         {
-            Location = new Point(10, 64),
-            Size = new Size(134, 24),
+            Location = new Point(10, 99),
+            Size = new Size(76, 24),
+            CornerRadius = 6f
+        };
+        _btnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
+        botCard.Controls.Add(_btnCompleteColor);
+
+        _btnAutoCalib = new ModButton("✦ Calibra", primary: false)
+        {
+            Location = new Point(91, 99),
+            Size = new Size(76, 24),
             CornerRadius = 6f
         };
         _btnAutoCalib.Click += (_, _) => AutoCalibrateRequested?.Invoke();
         botCard.Controls.Add(_btnAutoCalib);
 
-        _btnReset = new ModButton("↺  Reset", primary: false)
+        _btnReset = new ModButton("↺ Reset", primary: false)
         {
-            Location = new Point(150, 64),
-            Size = new Size(84, 24),
+            Location = new Point(172, 99),
+            Size = new Size(62, 24),
             CornerRadius = 6f
         };
         _btnReset.Click += (_, _) => ResetCalibrationRequested?.Invoke();
@@ -358,7 +390,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         _btnStart = new ModButton("▶   AVVIA", primary: true)
         {
-            Location = new Point(0, 280),
+            Location = new Point(0, 314),
             Size = new Size(244, 38),
             CornerRadius = 8f
         };
@@ -369,7 +401,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 4. Vista 2: Tasti
         _viewKeys.Location = new Point(16, 83);
-        _viewKeys.Size = new Size(244, 318);
+        _viewKeys.Size = new Size(244, 352);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
@@ -405,7 +437,7 @@ internal sealed class MainForm : Form, IModMenuView
         Controls.Add(_viewKeys);
 
         // 5. Footer
-        _progressBar.Location = new Point(16, 410);
+        _progressBar.Location = new Point(16, 444);
         _progressBar.Size = new Size(244, 4);
         Controls.Add(_progressBar);
 
@@ -413,7 +445,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 418);
+        _lblProgress.Location = new Point(16, 452);
         _lblProgress.Size = new Size(244, 16);
         Controls.Add(_lblProgress);
     }
@@ -536,7 +568,8 @@ internal sealed class MainForm : Form, IModMenuView
     public void LoadSettings(AppSettings settings)
     {
         _currentSettings = settings;
-        _ddSpeed.SelectedItem = settings.Speed;
+        _ddEngineMode.SelectedItem = settings.EngineMode;
+        _ddSpeed.SelectedItem      = settings.Speed;
         _btnKeyAuto.Text   = settings.HK_Auto.ToUpperInvariant();
         _btnKeyReset.Text  = settings.HK_Reset.ToUpperInvariant();
         _btnKeyStart.Text  = settings.HK_Start.ToUpperInvariant();
