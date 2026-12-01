@@ -1,109 +1,115 @@
 # Changelog
 
-Tutte le modifiche rilevanti a PixelBot sono documentate in questo file.
-Il formato segue [Keep a Changelog](https://keepachangelog.com/it/1.0.0/).
+Tutte le modifiche rilevanti a **PixelBot** sono documentate in questo file.
+Il progetto utilizza lo schema di versionamento **`YY.MINOR.PATCH`** (`ANNO.VERSIONE.BUGFIX`) per le release stabili, preceduto dalle release **`Alpha`** e **`Beta`** per le prime bozze di sviluppo.
 
 ---
 
-## [1.7.0] - 2025
+## [26.5.0] - 2026-05-20
 
 ### Added
-- **Smart skip celle non disegnabili** (Bot.ahk): il bot colora SOLO le zone
-  effettivamente parte del disegno, ignorando lo sfondo nero.
-  - Ciclo 1: campiona 5 punti per riga (SX, 25%, 50%, 75%, DX). Se tutti e 5
-    sono sotto la soglia di luminosità (brightness ≤ 20), la riga viene saltata.
-  - Ciclo 2 e 3: smart drag con gestione segmenti. Quando il mouse incontra
-    una cella nera, solleva il tasto, la supera, e riprende il drag sulla
-    prima cella disegnabile successiva.
-  - Funziona per qualsiasi forma: rettangolare, irregolare, con buchi interni.
-- **Nuova UI a 3 tab** (GUI.ahk): interfaccia completamente ridisegnata,
-  compatta (280×340px vs precedente ~260×500px).
-  - Tab "Bot": griglia, colori, velocità, pulsante avvia/stop, barra avanzamento.
-  - Tab "Calibra": registrazione manuale A1/A2, AutoCalibra, reset, suggerimenti.
-  - Tab "Tasti": personalizzazione hotkey e salvataggio.
-
-### Fixed
-- **AutoCalibra fullscreen** (Calibration.ahk): rilevamento dinamico title bar
-  via flag WS_CAPTION invece di offset hardcoded 32px. BottomBarH=120px per
-  coprire sia la modalità fullscreen (~116px) che windowed (~92px).
-
----
-
-## [1.6.0] - 2025
-
-### Added
-- **Autocalibrazione automatica** (`AutoCalibrate`, default `F5`): rileva in automatico
-  i bordi del canvas senza nessun click manuale. Principio: lo sfondo del gioco è sempre
-  nero puro (0,0,0); `PixelSearch` con target `0x808080 ±127` cattura qualsiasi pixel
-  non-nero. Scan coarse a step=5px + raffinamento pixel-perfect a step=1px per tutti e 4
-  i bordi (top, bottom, left, right). Funziona con canvas rettangolari e forme irregolari.
-  Richiede che la finestra `ColoringPixels` sia aperta con un livello caricato.
-- Aggiunto `CoordMode "Pixel", "Screen"` all'entry point per PixelSearch.
-- Nuovo hotkey `HK_Auto` (default `F5`) salvato su INI e personalizzabile dalla GUI.
-
----
-
-## [1.5.0] - 2025
-
-### Added
-- **Coordinate calibrate visibili in GUI**: nuova sezione "COORDINATE CALIBRATE" che mostra
-  in tempo reale X e Y di entrambi gli angoli registrati. Si aggiorna subito dopo ogni click
-  di calibrazione e si azzera al Reset.
-- **Barra di avanzamento**: nuova sezione "STATO ESECUZIONE" con barra Progress e label testuale
-  che mostrano il colore corrente (`🎨 Colore 3 / 10`), il completamento (`✅ Completato!`)
-  e lo stop manuale (`🛑 Fermato`). La barra va da 0 a 100% sul totale dei colori.
-
----
-
-## [1.4.0] - 2025
-
-### Fixed
-- **Bug 1 — BordiArray su griglie piccole**: l'array dei bordi era hardcoded a 8 elementi fissi.
-  Su griglie con meno di 8 colonne produceva indici duplicati (doppia passata) o negativi.
-  Ora `BorderColCount = Min(4, Colonne // 2)` genera l'array dinamicamente, senza mai
-  produrre sovrapposizioni indipendentemente dalle dimensioni della griglia.
-- **Bug 2 — Nessuna rifinitura top/bottom**: il Ciclo 2 copriva solo i bordi laterali
-  (colonne SX e DX). Aggiunto Ciclo 3 che esegue la stessa passata chirurgica sulle
-  prime/ultime righe (bordi TOP e BOTTOM), con la stessa logica dinamica del Ciclo 2.
-- **Bug 3 — IsWaiting bloccabile**: in caso di eccezione interna o return anticipato
-  durante la calibrazione, il flag `IsWaiting` restava `true` bloccando il bot fino
-  al riavvio. Risolto avvolgendo il corpo di `SetPos1()` e `SetPos2()` in `try/finally`,
-  che garantisce `IsWaiting := false` in qualsiasi percorso di uscita.
-- **Bug 4 — Input griglia con spazi**: input come `32 x 32` o `32X32` causavano un
-  crash silenzioso. Aggiunto `StrReplace(..., " ", "")` + `Trim()` prima del parsing.
-
----
-
-## [1.3.2] - 2025
+- **Modulo GDI in memoria (`src/GDI.ahk`)**: cattura istantanea dell'area di gioco in un buffer RAM tramite Win32 GDI (`BitBlt` + `GetDIBits`) in `< 10 ms`.
+- **Pre-scansione completa della matrice 2D (`_BuildDrawableGrid`)**: prima di avviare il loop dei colori, il bot analizza tutte le celle $(r, c)$ campionando 5 punti interni per cella (centro + 4 quadranti) e pre-calcola tutti i segmenti orizzontali contigui `RowSegments[r]`.
+- **Cambio colore configurabile in GUI**: nuovo menu a tendina `Cambio Colore` nel tab *Bot* con supporto a `Auto (Gioco)`, `Rotellina Giù`, `Rotellina Su` e `Freccia Destra`.
+- **Safety Guard finestra attiva & Stop di emergenza (`ESC`)**: il bot verifica continuamente che la finestra `ColoringPixels` sia in primo piano (fermandosi in sicurezza in caso di `Alt+Tab`) e introduce il tasto `ESC` per lo stop immediato.
 
 ### Changed
-- Codice sorgente ristrutturato in moduli separati via `#Include` (src/)
-- Aggiunta costante `APP_VERSION` / `APP_TITLE` in Config.ahk
+- **Zero chiamate `PixelGetColor` durante il disegno**: i Cicli 1, 2 e 3 leggono direttamente la matrice `GridMap` pre-calcolata in RAM, eliminando il collo di bottiglia DWM e il conflitto con le celle già colorate di nero durante la partita.
+- **Geometria Centro-Cella (`SyncAutoCentersWithGrid`)**: `AutoCalibrate` salva i bordi esterni del canvas e calcola dinamicamente il centro matematico della prima e dell'ultima cella in base alle dimensioni `NxM` della griglia.
+- **AutoCalibrazione con `WinGetClientPos` e Auto-Hide della GUI**: la finestra `+AlwaysOnTop` di PixelBot viene nascosta automaticamente durante la scansione per non interferire con il rilevamento del canvas; l'area di ricerca si adatta dinamicamente alla risoluzione e allo scaling DPI.
 
 ### Fixed
-- Sintassi AHK v2: `try { }` inline → `try statement` in Hotkeys.ahk
-- Sintassi AHK v2: `Global var := val` → dichiarazione e assegnazione separate in ResetCal()
-- Aggiornato `.gitignore`: aggiunto `PixelBot_Settings.ini`
-- Corretti path icona e URL placeholder in `installer/PixelBot_Setup.iss`
+- Risolto bug nel Ciclo 1 che saltava intere righe su forme sottili o decentrate a causa del campionamento limitato a 5 punti fissi per riga.
+- Risolto bug nel Ciclo 1 che invertiva `Direzione` anche sulle righe vuote saltate, causando trascinamenti diagonali indesiderati.
+- Risolto bug nella calibrazione manuale che impostava `Calibrato := true` anche registrando solo `Angolo 2` senza `Angolo 1`, con normalizzazione automatica se gli angoli vengono cliccati in ordine inverso.
+- Risolto blocco di 1 secondo sul thread di stop (`Sleep 1000` sostituito da timer asincrono `ShowTempTip`).
+- Separata `InitHotkeys()` da `SaveAndApply()` per evitare beep, tooltip e riscrittura dell'INI a ogni avvio dell'app.
+- Rimosso `PixelBot_Settings.ini` dal tracking Git.
 
 ---
 
-## [1.3.1] - 2025
-
-### Fixed
-- Algoritmo: fix arrotondamento decimali → ultima riga su `Y_Max` esatto, ultima colonna su `X_Max` esatto
-- Ciclo 2 (rifinitura bordi): rimossi loop ridondanti, una sola passata su prime 4 col SX e ultime 4 DX
-
-### Changed
-- Velocità: slider numerico sostituito con menu a tendina stile YouTube (`0.50x` → `3.0x Max`)
-- Compatibilità retroattiva per INI generato da v1.2.0 (Speed come intero)
-
----
-
-## [1.2.0] - Versione Precedente
+## [26.4.0] - 2026-05-20 *(ex v1.7.0)*
 
 ### Added
-- GUI completa con salvataggio automatico su INI
-- Calibrazione al click con timeout di sicurezza (10s) e feedback acustico
-- Hotkey dinamiche personalizzabili
-- Algoritmo cross-hatching (Ciclo 1 serpentina + Ciclo 2 rifinitura bordi laterali)
+- **Smart skip celle non disegnabili (`src/Bot.ahk`)**: il bot salta lo sfondo nero per supportare forme irregolari e buchi interni tramite campionamento luminosità e smart drag a segmenti.
+- **Nuova UI compatta a 3 tab (`src/GUI.ahk`)**: interfaccia ridisegnata (`280×340px`) divisa nei tab `Bot`, `Calibra` e `Tasti`.
+
+### Fixed
+- **AutoCalibra fullscreen (`src/Calibration.ahk`)**: rilevamento dinamico della title bar tramite stile finestra `WS_CAPTION`.
+
+---
+
+## [26.3.0] - 2026-05-19 *(ex v1.6.0)*
+
+### Added
+- **Autocalibrazione automatica (`AutoCalibrate`, default `F5`)**: rileva in automatico i 4 bordi del canvas sullo sfondo nero tramite scansione coarse (`5px`) e raffinamento pixel-perfect (`1px`).
+- Nuovo hotkey `HK_Auto` (`F5`) salvato su INI e personalizzabile dalla GUI.
+
+---
+
+## [26.2.0] - 2026-05-19 *(ex v1.5.0)*
+
+### Added
+- **Coordinate calibrate visibili in GUI**: visualizzazione in tempo reale di `X` e `Y` per entrambi gli angoli registrati.
+- **Barra di avanzamento**: indicatore `Progress` e stato testuale del colore corrente (`🎨 Colore X / N`, `✅ Completato!`, `🛑 Fermato`).
+
+---
+
+## [26.1.3] - 2026-05-18 *(ex v1.4.0)*
+
+### Fixed
+- **BordiArray dinamico su griglie piccole**: `BorderColCount = Min(4, Colonne // 2)` evita sovrapposizioni o indici negativi su griglie con meno di 8 colonne.
+- **Rifinitura bordi superiore e inferiore (Ciclo 3)**: aggiunta passata chirurgica sulle prime e ultime 4 righe (`TOP` e `BOTTOM`).
+- **Protezione `IsWaiting` con `try/finally`**: impedisce il blocco permanente della calibrazione in caso di uscita anticipata o timeout.
+- **Parsing input griglia con spazi**: normalizzazione stringhe come `32 x 32` o `32X32`.
+
+---
+
+## [26.1.2] - 2026-05-18 *(ex v1.3.2)*
+
+### Changed
+- Codice sorgente ristrutturato in moduli separati tramite `#Include` nella cartella `src/`.
+- Centralizzate costanti `APP_VERSION` e `APP_TITLE` in `src/Config.ahk`.
+
+### Fixed
+- Corretta sintassi AHK v2 in `Hotkeys.ahk` e `ResetCal()`.
+- Corretti percorsi icona e metadati in `installer/PixelBot_Setup.iss`.
+
+---
+
+## [26.1.1] - 2026-05-18 *(ex v1.3.1)*
+
+### Fixed
+- Corretto arrotondamento decimale sull'ultima riga (`Y_Max`) e ultima colonna (`X_Max`).
+- Ottimizzato Ciclo 2 (rifinitura bordi verticali) eliminando i loop ridondanti.
+
+---
+
+## [26.1.0] - 2026-05-18 *(ex v1.3.0 — Prima Release Stabile)*
+
+### Changed
+- **Menu Velocità a Moltiplicatore (Dropdown)**: sostituito lo slider numerico con preset da `0.50x (Lento)` a `3.0x (Max)`.
+- **Protezione retrocompatibilità INI**: conversione automatica dei vecchi valori interi di velocità salvati dalle versioni Beta.
+
+---
+
+## [0.3.0-beta] - 2026-05-18 *(ex v1.2.0 — Beta 2)*
+
+### Added
+- **Installer ufficiale Inno Setup**: installazione automatica in `AppData` senza richiesta di privilegi amministratore.
+- **Icona personalizzata (`PixelBot.ico`)** e calibrazione al click con timeout di sicurezza (10s).
+
+---
+
+## [0.2.0-beta] - 2026-05-18 *(ex v1.1.0 — Beta 1)*
+
+### Added
+- Prima interfaccia grafica (GUI) con salvataggio impostazioni su `PixelBot_Settings.ini`.
+- Hotkey dinamiche personalizzabili e primo algoritmo cross-hatching a doppio ciclo.
+
+---
+
+## [0.1.0-alpha] - 2026-05-18 *(ex v1.0.0 — Alpha)*
+
+### Added
+- Prototipo iniziale monoblocco di PixelBot in AutoHotkey v2.

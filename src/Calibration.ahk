@@ -1,223 +1,350 @@
 ; ==============================================================================
-; CALIBRATION.AHK — Registrazione manuale e automatica degli angoli del canvas
+; CALIBRATION.AHK — Registrazione manuale e automatica con geometria Centro-Cella
 ; ==============================================================================
 
+ParseGridDimensions(&cols, &rows) {
+    raw := Trim(GridEdit.Value)
+    if RegExMatch(raw, "i)^\s*(\d+)\s*[x×]\s*(\d+)\s*$", &m) {
+        cols := Integer(m[1])
+        rows := Integer(m[2])
+        return (cols >= 2 && rows >= 2)
+    }
+    cols := 0
+    rows := 0
+    return false
+}
+
+; Ricalcola i centri della prima e ultima cella a partire dai bordi esterni
+; rilevati da AutoCalibrate, così che i click cadano sempre al centro esatto
+; di ogni cella e non sul filo esterno di 1px del bordo.
+SyncAutoCentersWithGrid() {
+    Global CalibMode, Edge_Left, Edge_Top, Edge_Right, Edge_Bottom
+    Global X_Min, Y_Min, X_Max, Y_Max
+
+    if (CalibMode != "auto")
+        return
+
+    cols := 0, rows := 0
+    if ParseGridDimensions(&cols, &rows) {
+        cellW := (Edge_Right - Edge_Left) / cols
+        cellH := (Edge_Bottom - Edge_Top) / rows
+        X_Min := Round(Edge_Left   + cellW * 0.5)
+        Y_Min := Round(Edge_Top    + cellH * 0.5)
+        X_Max := Round(Edge_Right  - cellW * 0.5)
+        Y_Max := Round(Edge_Bottom - cellH * 0.5)
+    } else {
+        X_Min := Edge_Left
+        Y_Min := Edge_Top
+        X_Max := Edge_Right
+        Y_Max := Edge_Bottom
+    }
+
+    if (X_Max <= X_Min)
+        X_Max := X_Min + 1
+    if (Y_Max <= Y_Min)
+        Y_Max := Y_Min + 1
+
+    LabelPos1.Value := "Angolo 1 (↖):  X=" X_Min "  Y=" Y_Min " (Auto)"
+    LabelPos2.Value := "Angolo 2 (↘):  X=" X_Max "  Y=" Y_Max " (Auto)"
+}
+
+_FinalizeManualCalib() {
+    Global X_Min, Y_Min, X_Max, Y_Max, HasPos1, HasPos2, Calibrato, CalibMode
+    if (HasPos1 && HasPos2) {
+        ; Normalizza automaticamente se l'utente ha cliccato gli angoli invertiti
+        if (X_Min > X_Max) {
+            tmp := X_Min, X_Min := X_Max, X_Max := tmp
+        }
+        if (Y_Min > Y_Max) {
+            tmp := Y_Min, Y_Min := Y_Max, Y_Max := tmp
+        }
+        CalibMode := "manual"
+        Calibrato := (X_Max > X_Min && Y_Max > Y_Min)
+        LabelPos1.Value := "Angolo 1 (↖):  X=" X_Min "  Y=" Y_Min
+        LabelPos2.Value := "Angolo 2 (↘):  X=" X_Max "  Y=" Y_Max
+    }
+}
+
 SetPos1() {
-    Global X_Min, Y_Min, IsWaiting
-    if (IsWaiting)
+    Global X_Min, Y_Min, HasPos1, IsWaiting, on
+    if (IsWaiting || on)
         return
 
     IsWaiting := true
     try {
         SoundBeep 500, 150
-        ToolTip ">> Fai CLICK SINISTRO sull'ANGOLO IN ALTO A SINISTRA <<"
+        ToolTip ">> Fai CLICK SINISTRO sul centro della cella IN ALTO A SINISTRA <<"
         KeyWait "LButton"
         if !KeyWait("LButton", "D T10") {
             SoundBeep 200, 300
-            ToolTip "Tempo scaduto!"
-            Sleep 1500
-            ToolTip ""
+            ShowTempTip("⏱️ Tempo scaduto!", 1500)
             return
         }
         MouseGetPos &X_Min, &Y_Min
+        HasPos1 := true
         LabelPos1.Value := "Angolo 1 (↖):  X=" X_Min "  Y=" Y_Min
+        _FinalizeManualCalib()
         SoundBeep 1000, 150
-        ToolTip "✅ Angolo 1 registrato!"
-        Sleep 1000
-        ToolTip ""
+        ShowTempTip("✅ Angolo 1 registrato!", 1000)
     } finally {
         IsWaiting := false
     }
 }
 
 SetPos2() {
-    Global X_Max, Y_Max, Calibrato, IsWaiting
-    if (IsWaiting)
+    Global X_Max, Y_Max, HasPos2, IsWaiting, on
+    if (IsWaiting || on)
         return
 
     IsWaiting := true
     try {
         SoundBeep 500, 150
-        ToolTip ">> Fai CLICK SINISTRO sull'ANGOLO IN BASSO A DESTRA <<"
+        ToolTip ">> Fai CLICK SINISTRO sul centro della cella IN BASSO A DESTRA <<"
         KeyWait "LButton"
         if !KeyWait("LButton", "D T10") {
             SoundBeep 200, 300
-            ToolTip "Tempo scaduto!"
-            Sleep 1500
-            ToolTip ""
+            ShowTempTip("⏱️ Tempo scaduto!", 1500)
             return
         }
         MouseGetPos &X_Max, &Y_Max
-        Calibrato := true
+        HasPos2 := true
         LabelPos2.Value := "Angolo 2 (↘):  X=" X_Max "  Y=" Y_Max
+        _FinalizeManualCalib()
         SoundBeep 1000, 150
-        ToolTip "✅ Angolo 2 registrato!"
-        Sleep 1000
-        ToolTip ""
+        ShowTempTip("✅ Angolo 2 registrato!", 1000)
     } finally {
         IsWaiting := false
     }
 }
 
 ResetCal() {
-    Global Calibrato
+    Global Calibrato, CalibMode, HasPos1, HasPos2, on
+    if (on)
+        return
+
     Calibrato := false
+    CalibMode := "none"
+    HasPos1   := false
+    HasPos2   := false
     LabelPos1.Value := "Angolo 1 (↖):  non registrato"
     LabelPos2.Value := "Angolo 2 (↘):  non registrato"
     SoundBeep 800, 100
-    ToolTip "🔄 Reset effettuato!"
-    Sleep 1000
-    ToolTip ""
+    ShowTempTip("🔄 Reset calibrazione effettuato!", 1000)
 }
 
 ; ==============================================================================
-; AUTOCALIBRATE — Rileva automaticamente i bordi del canvas via PixelSearch
+; AUTOCALIBRATE — Rileva automaticamente i bordi del canvas in RAM via GDI
 ;
-; Principio: sfondo gioco = nero puro (0,0,0). PixelSearch(0x808080 ±127)
-; cattura qualsiasi pixel NON nero. Scan coarse step=5px + raffinamento 1px
-; su tutti e 4 i bordi (top/bottom/left/right).
-;
-; Fullscreen: WS_CAPTION assente → TitleBarH = 0
-; Windowed:   WS_CAPTION presente → TitleBarH = 32px
-; BottomBarH: 120px (copre fullscreen ~116px e windowed ~92px)
+; 1. Nasconde temporaneamente la GUI di PixelBot (+AlwaysOnTop) così che non
+;    venga mai rilevata per errore come parte del canvas.
+; 2. Usa WinGetClientPos per ottenere l'area client esatta indipendentemente
+;    dallo scaling DPI, dai bordi finestra di Windows o dal fullscreen.
+; 3. Cattura un singolo snapshot GDI in memoria (< 5 ms) e individua i 4 bordi.
+; 4. Calcola automaticamente i centri della prima e dell'ultima cella.
 ; ==============================================================================
 AutoCalibrate() {
-    Global X_Min, Y_Min, X_Max, Y_Max, Calibrato, IsWaiting
-    if (IsWaiting)
+    Global Edge_Left, Edge_Top, Edge_Right, Edge_Bottom
+    Global HasPos1, HasPos2, CalibMode, Calibrato, IsWaiting, on
+    if (IsWaiting || on)
         return
 
     IsWaiting := true
+    guiWasVisible := false
     try {
-        ToolTip "🔍 Ricerca canvas in corso..."
-
-        ; --- 1. Trova la finestra del gioco ---
-        if !WinExist("ColoringPixels") {
+        if !WinExist(GAME_WIN) {
             SoundBeep 200, 300
-            ToolTip "❌ Finestra 'ColoringPixels' non trovata!`nApri il gioco e carica un livello."
-            Sleep 3000
-            ToolTip ""
+            ShowTempTip("❌ Finestra '" GAME_WIN "' non trovata!`nApri il gioco e carica un livello.", 3000)
             return
         }
-        WinGetPos(&WX, &WY, &WW, &WH, "ColoringPixels")
 
-        ; --- 2. Calcola zona di ricerca (fullscreen vs windowed) ---
-        HasTitleBar := (WinGetStyle("ColoringPixels") & 0xC00000) != 0
-        TitleBarH   := HasTitleBar ? 32 : 0
-        BottomBarH  := 120
+        ; Nascondi temporaneamente la GUI del bot e rimuovi ToolTip prima dello snapshot
+        if WinExist("ahk_id " MainGui.Hwnd) {
+            guiWasVisible := true
+            MainGui.Hide()
+        }
+        ToolTip ""
+        try WinActivate(GAME_WIN)
+        Sleep 80
 
-        SL := WX + 5
-        SR := WX + WW - 5
-        ST := WY + TitleBarH
-        SB := WY + WH - BottomBarH
+        ; Area client reale della finestra di gioco (esclude title bar e bordi OS)
+        WinGetClientPos(&CX, &CY, &CW, &CH, GAME_WIN)
+        if (CW < 100 || CH < 100) {
+            SoundBeep 200, 300
+            ShowTempTip("❌ Finestra del gioco minimizzata o troppo piccola!", 2500)
+            return
+        }
 
-        SC := 0x808080
-        SV := 127
-        PS := 5
+        ; Margini proporzionali alla risoluzione per escludere HUD superiore e palette inferiore
+        marginSide := Max(8, Round(CW * 0.02))
+        marginTop  := Max(24, Round(CH * 0.06))
+        marginBot  := Max(115, Round(CH * 0.135))
 
-        ; --- 3. Trova Y_Min (bordo superiore) ---
+        SL := CX + marginSide
+        SR := CX + CW - marginSide
+        ST := CY + marginTop
+        SB := CY + CH - marginBot
+
+        if (SR <= SL || SB <= ST) {
+            SoundBeep 200, 300
+            ShowTempTip("❌ Area di ricerca non valida!", 2500)
+            return
+        }
+
+        snap := CaptureScreenRegion(SL, ST, SR - SL + 1, SB - ST + 1)
+        step := 3
+
+        ; --- 1. Trova Top (Y_Min) ---
         Found_YMin := -1
         y := ST
         while (y <= SB) {
-            if PixelSearch(&_px, &_py, SL, y, SR, y, SC, SV) {
-                Found_YMin := y
-                break
+            x := SL
+            while (x <= SR) {
+                if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                    Found_YMin := y
+                    break 2
+                }
+                x += step
             }
-            y += PS
+            y += step
         }
+
         if (Found_YMin == -1) {
             SoundBeep 200, 300
-            ToolTip "❌ Canvas non trovato!`nAssicurati che un livello sia aperto e visibile."
-            Sleep 3000
-            ToolTip ""
+            ShowTempTip("❌ Canvas non trovato!`nAssicurati che un livello sia aperto sullo sfondo nero.", 3000)
             return
         }
-        Loop Min(PS - 1, Found_YMin - ST) {
-            yy := Found_YMin - A_Index
-            if PixelSearch(&_px, &_py, SL, yy, SR, yy, SC, SV)
-                Found_YMin := yy
+
+        ; Raffinamento 1px per Top
+        yRefineStart := Max(ST, Found_YMin - step)
+        y := yRefineStart
+        while (y < Found_YMin) {
+            x := SL
+            while (x <= SR) {
+                if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                    Found_YMin := y
+                    break 2
+                }
+                x += 1
+            }
+            y += 1
         }
 
-        ; --- 4. Trova Y_Max (bordo inferiore) ---
+        ; --- 2. Trova Bottom (Y_Max) ---
         Found_YMax := -1
         y := SB
-        while (y >= ST) {
-            if PixelSearch(&_px, &_py, SL, y, SR, y, SC, SV) {
-                Found_YMax := y
-                break
+        while (y >= Found_YMin) {
+            x := SL
+            while (x <= SR) {
+                if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                    Found_YMax := y
+                    break 2
+                }
+                x += step
             }
-            y -= PS
+            y -= step
         }
         if (Found_YMax != -1) {
-            Loop Min(PS - 1, SB - Found_YMax) {
-                yy := Found_YMax + A_Index
-                if PixelSearch(&_px, &_py, SL, yy, SR, yy, SC, SV)
-                    Found_YMax := yy
+            yRefineEnd := Min(SB, Found_YMax + step)
+            y := yRefineEnd
+            while (y > Found_YMax) {
+                x := SL
+                while (x <= SR) {
+                    if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                        Found_YMax := y
+                        break 2
+                    }
+                    x += 1
+                }
+                y -= 1
             }
         }
 
-        ; --- 5. Trova X_Min (bordo sinistro) ---
+        ; --- 3. Trova Left (X_Min) ---
         Found_XMin := -1
         x := SL
         while (x <= SR) {
-            if PixelSearch(&_px, &_py, x, ST, x, SB, SC, SV) {
-                Found_XMin := x
-                break
+            y := Found_YMin
+            while (y <= Found_YMax) {
+                if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                    Found_XMin := x
+                    break 2
+                }
+                y += step
             }
-            x += PS
+            x += step
         }
         if (Found_XMin != -1) {
-            Loop Min(PS - 1, Found_XMin - SL) {
-                xx := Found_XMin - A_Index
-                if PixelSearch(&_px, &_py, xx, ST, xx, SB, SC, SV)
-                    Found_XMin := xx
+            xRefineStart := Max(SL, Found_XMin - step)
+            x := xRefineStart
+            while (x < Found_XMin) {
+                y := Found_YMin
+                while (y <= Found_YMax) {
+                    if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                        Found_XMin := x
+                        break 2
+                    }
+                    y += 1
+                }
+                x += 1
             }
         }
 
-        ; --- 6. Trova X_Max (bordo destro) ---
+        ; --- 4. Trova Right (X_Max) ---
         Found_XMax := -1
         x := SR
-        while (x >= SL) {
-            if PixelSearch(&_px, &_py, x, ST, x, SB, SC, SV) {
-                Found_XMax := x
-                break
+        while (x >= Found_XMin) {
+            y := Found_YMin
+            while (y <= Found_YMax) {
+                if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                    Found_XMax := x
+                    break 2
+                }
+                y += step
             }
-            x -= PS
+            x -= step
         }
         if (Found_XMax != -1) {
-            Loop Min(PS - 1, SR - Found_XMax) {
-                xx := Found_XMax + A_Index
-                if PixelSearch(&_px, &_py, xx, ST, xx, SB, SC, SV)
-                    Found_XMax := xx
+            xRefineEnd := Min(SR, Found_XMax + step)
+            x := xRefineEnd
+            while (x > Found_XMax) {
+                y := Found_YMin
+                while (y <= Found_YMax) {
+                    if (SnapGetBrightness(snap, x, y) > DRAW_THRESH) {
+                        Found_XMax := x
+                        break 2
+                    }
+                    y += 1
+                }
+                x -= 1
             }
         }
 
-        ; --- 7. Validazione ---
+        ; --- 5. Validazione ---
         if (Found_XMin == -1 || Found_XMax == -1 || Found_YMax == -1
-            || Found_XMin >= Found_XMax || Found_YMin >= Found_YMax) {
+            || (Found_XMax - Found_XMin) < 10 || (Found_YMax - Found_YMin) < 10) {
             SoundBeep 200, 300
-            ToolTip "❌ Autocalibrazione fallita!`nVerifica che il livello sia ben visibile."
-            Sleep 3000
-            ToolTip ""
+            ShowTempTip("❌ Autocalibrazione fallita!`nVerifica che il livello sia ben visibile.", 3000)
             return
         }
 
-        ; --- 8. Applica e aggiorna GUI ---
-        X_Min := Found_XMin
-        Y_Min := Found_YMin
-        X_Max := Found_XMax
-        Y_Max := Found_YMax
-        Calibrato := true
+        ; --- 6. Salva bordi esterni e calcola centri cella ---
+        Edge_Left   := Found_XMin
+        Edge_Top    := Found_YMin
+        Edge_Right  := Found_XMax
+        Edge_Bottom := Found_YMax
+        HasPos1     := true
+        HasPos2     := true
+        CalibMode   := "auto"
+        Calibrato   := true
 
-        LabelPos1.Value := "Angolo 1 (↖):  X=" X_Min "  Y=" Y_Min
-        LabelPos2.Value := "Angolo 2 (↘):  X=" X_Max "  Y=" Y_Max
+        SyncAutoCentersWithGrid()
 
         SoundBeep 1200, 100
-        SoundBeep 1600, 200
-        ToolTip "✅ AutoCalibrazione OK!`nAngolo 1: X=" X_Min "  Y=" Y_Min "`nAngolo 2: X=" X_Max "  Y=" Y_Max
-        Sleep 3000
-        ToolTip ""
-
+        SoundBeep 1600, 180
+        ShowTempTip("✅ AutoCalibrazione OK!`nCentro Cella 1: X=" X_Min " Y=" Y_Min "`nCentro Cella Fine: X=" X_Max " Y=" Y_Max, 3000)
     } finally {
+        if (guiWasVisible)
+            MainGui.Show("NoActivate")
         IsWaiting := false
     }
 }
