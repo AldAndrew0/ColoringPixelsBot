@@ -68,3 +68,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
     * [v26.5.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.5.0.md) — **Major #5**: Motore In-Engine dentro Unity (`Hook v4.0`), mouse libero in background, velocità `Istantaneo` e pulsante `⚡ Colore`
     * [v26.5.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.5.1.md) — Pennello Largo live (`1×1 / 3×3 / 5×5`) in `ClickTest::CastRay` (`Hook v4.1`)
     * [v26.5.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.5.2.md) — Trova Pixel Mancante (`◎ Trova` — Auto-Focus Camera Unity, `Hook v4.2`)
+    * [v26.5.3.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.5.3.md) — Evidenziatore Personalizzabile live (`Hook v4.3`), restyling pixel-art *Coloring Pixels* e nuova icona moddata

@@ -1,15 +1,17 @@
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Presentation.Theme;
 
 namespace PixelBot.Presentation.Controls;
 
+/// <summary>
+/// Card pixel-art 3D stile Coloring Pixels con cornice ink 2px e smusso interno.
+/// </summary>
 internal sealed class ModCardPanel : Panel
 {
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public float CornerRadius { get; set; } = 8f;
+    public float CornerRadius { get; set; } = 0f;
 
     public ModCardPanel()
     {
@@ -28,14 +30,12 @@ internal sealed class ModCardPanel : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = ModTheme.CreateRoundedRect(rect, CornerRadius);
-        using var fill = new SolidBrush(BackColor);
-        using var pen  = new Pen(ModTheme.Hairline, 1f);
-        g.FillPath(fill, path);
-        g.DrawPath(pen, path);
+        ModTheme.DrawPixelBevelBox(
+            e.Graphics,
+            ClientRectangle,
+            BackColor,
+            ModTheme.BevelLight,
+            ModTheme.BevelShadow,
+            shadowDepth: 2);
     }
 }

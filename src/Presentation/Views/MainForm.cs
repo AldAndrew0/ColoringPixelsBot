@@ -12,7 +12,8 @@ using PixelBot.Presentation.Tray;
 namespace PixelBot.Presentation.Views;
 
 /// <summary>
-/// View pura MVP del Mod Menu: gestisce esclusivamente il layout grafico e inoltra gli eventi al Presenter.
+/// View pura MVP del Mod Menu in stile pixel-art Coloring Pixels:
+/// layout ampio (336px), controlli grandi e facili da cliccare, palette Dark Craft + Oro Libro.
 /// </summary>
 internal sealed class MainForm : Form, IModMenuView
 {
@@ -35,6 +36,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     private ModToggleRow _rowModNoErrors    = null!;
     private ModToggleRow _rowModHighlighter = null!;
+    private DarkDropdown _ddHighlightStyle  = null!;
     private DarkDropdown _ddBrushSize       = null!;
     private DarkDropdown _ddEngineMode      = null!;
     private DarkDropdown _ddSpeed           = null!;
@@ -65,6 +67,7 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? ToggleNoErrorsRequested;
     public event Action? ToggleHighlighterRequested;
     public event Action<int>? BrushRadiusChanged;
+    public event Action<int>? HighlightStyleChanged;
     public event Action? FocusMissingPixelRequested;
     public event Action? CompleteActiveColorRequested;
     public event Action? AutoCalibrateRequested;
@@ -92,12 +95,12 @@ internal sealed class MainForm : Form, IModMenuView
         TopMost = true;
         DoubleBuffered = true;
         KeyPreview = true;
-        Opacity = 0.94;
+        Opacity = 0.95;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 540);
+        ClientSize = new Size(336, 594);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
-        Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+        Font = new Font("Consolas", 9f, FontStyle.Regular);
 
         LoadAppIcon();
 
@@ -112,7 +115,6 @@ internal sealed class MainForm : Form, IModMenuView
             onStartStop: () => StartStopRequested?.Invoke(),
             onExit: Close);
 
-        HandleCreated += (_, _) => Win32Native.EnableRoundedCorners(Handle);
         Shown += (_, _) =>
         {
             _isWindowVisible = true;
@@ -143,31 +145,35 @@ internal sealed class MainForm : Form, IModMenuView
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        using var pen = new Pen(ModTheme.Hairline, 1f);
-        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        // Cornice pixel-art esterna stile Coloring Pixels (2px ink + accento oro superiore)
+        using (var ink = new Pen(ModTheme.PixelBorder, 2f))
+            e.Graphics.DrawRectangle(ink, 1, 1, Width - 2, Height - 2);
+
+        using (var topBar = new SolidBrush(ModTheme.Accent))
+            e.Graphics.FillRectangle(topBar, 2, 2, Width - 4, 3);
     }
 
     private void BuildModMenuUi()
     {
-        // 1. Header draggabile
+        // ── 1. HEADER PIXEL-ART DRAGGABILE ────────────────────────────────────
         var header = new Panel
         {
-            Location = new Point(1, 1),
-            Size = new Size(Width - 2, 40),
+            Location = new Point(2, 5),
+            Size = new Size(Width - 4, 42),
             BackColor = ModTheme.Base,
             Cursor = Cursors.SizeAll
         };
         header.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
         header.Paint += (_, e) =>
         {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
+            using var pen = new Pen(ModTheme.PixelBorder, 2f);
             e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
         };
 
         var picIcon = new PictureBox
         {
-            Location = new Point(14, 11),
-            Size = new Size(18, 18),
+            Location = new Point(14, 9),
+            Size = new Size(22, 22),
             SizeMode = PictureBoxSizeMode.StretchImage,
             BackColor = Color.Transparent,
             Cursor = Cursors.SizeAll
@@ -181,11 +187,11 @@ internal sealed class MainForm : Form, IModMenuView
 
         var lblTitle = new Label
         {
-            Text = "PixelBot",
-            Font = new Font("Segoe UI", 9.75f, FontStyle.Bold),
+            Text = "PIXELBOT",
+            Font = new Font("Consolas", 11.5f, FontStyle.Bold),
             ForeColor = ModTheme.Text,
-            Location = new Point(38, 10),
-            Size = new Size(64, 20),
+            Location = new Point(42, 10),
+            Size = new Size(86, 22),
             Cursor = Cursors.SizeAll
         };
         lblTitle.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
@@ -194,52 +200,52 @@ internal sealed class MainForm : Form, IModMenuView
         var lblBadge = new Label
         {
             Text = "v" + AppMetadata.Version,
-            Font = new Font("Segoe UI", 7.25f, FontStyle.Bold),
-            ForeColor = ModTheme.Accent,
-            BackColor = ModTheme.Surface,
+            Font = new Font("Consolas", 8f, FontStyle.Bold),
+            ForeColor = ModTheme.TextOnAccent,
+            BackColor = ModTheme.Accent,
             TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(104, 11),
-            Size = new Size(46, 17),
+            Location = new Point(130, 11),
+            Size = new Size(56, 19),
             Cursor = Cursors.SizeAll
         };
         lblBadge.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
         header.Controls.Add(lblBadge);
 
-        var btnHide = CreateHeaderIconButton("—", new Point(Width - 62, 8));
+        var btnHide = CreateHeaderIconButton("—", new Point(Width - 72, 7));
         btnHide.Click += (_, _) => HideAppWindow();
         header.Controls.Add(btnHide);
 
-        var btnClose = CreateHeaderIconButton("✕", new Point(Width - 34, 8));
+        var btnClose = CreateHeaderIconButton("✕", new Point(Width - 39, 7));
         btnClose.Click += (_, _) => Close();
         header.Controls.Add(btnClose);
 
         Controls.Add(header);
 
-        // 2. Tab Bar
+        // ── 2. TAB BAR PIXEL-ART ──────────────────────────────────────────────
         var tabBar = new Panel
         {
-            Location = new Point(1, 41),
-            Size = new Size(Width - 2, 32),
+            Location = new Point(2, 47),
+            Size = new Size(Width - 4, 34),
             BackColor = ModTheme.Base
         };
         tabBar.Paint += (_, e) =>
         {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
+            using var pen = new Pen(ModTheme.PixelBorder, 2f);
             e.Graphics.DrawLine(pen, 0, tabBar.Height - 1, tabBar.Width, tabBar.Height - 1);
         };
 
-        int halfW = (Width - 2) / 2;
-        _tabMod = new ModTabButton("Mod Menu", active: true)
+        int halfW = (Width - 4) / 2;
+        _tabMod = new ModTabButton("MOD MENU", active: true)
         {
             Location = new Point(0, 0),
-            Size = new Size(halfW, 31)
+            Size = new Size(halfW, 32)
         };
         _tabMod.Click += (_, _) => SwitchView(showBot: true);
 
-        _tabKeys = new ModTabButton("Tasti", active: false)
+        _tabKeys = new ModTabButton("TASTI", active: false)
         {
             Location = new Point(halfW, 0),
-            Size = new Size(Width - 2 - halfW, 31)
+            Size = new Size(Width - 4 - halfW, 32)
         };
         _tabKeys.Click += (_, _) => SwitchView(showBot: false);
 
@@ -247,40 +253,72 @@ internal sealed class MainForm : Form, IModMenuView
         tabBar.Controls.Add(_tabKeys);
         Controls.Add(tabBar);
 
-        // 3. Vista 1: Mod Menu
-        _viewBot.Location = new Point(16, 83);
-        _viewBot.Size = new Size(244, 416);
+        // ── 3. VISTA 1: MOD MENU (AMPIA 304px — AZIONI PRINCIPALI IN ALTO!) ───
+        _viewBot.Location = new Point(16, 91);
+        _viewBot.Size = new Size(304, 458);
         _viewBot.BackColor = ModTheme.Base;
 
+        // A. Telemetria Live (GRIGLIA | COLORI | PIXEL)
         var telemetryBar = new ModCardPanel
         {
             Location = new Point(0, 0),
-            Size = new Size(244, 46)
+            Size = new Size(304, 48)
         };
         telemetryBar.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 81, 10, 81, 36);
-            e.Graphics.DrawLine(pen, 163, 10, 163, 36);
+            e.Graphics.DrawLine(pen, 101, 10, 101, 38);
+            e.Graphics.DrawLine(pen, 203, 10, 203, 38);
         };
 
-        AddTelemetryColumn(telemetryBar, "GRIGLIA", _lblGridVal,   x: 2,   w: 78);
-        AddTelemetryColumn(telemetryBar, "COLORI",  _lblColorsVal, x: 83,  w: 78);
-        AddTelemetryColumn(telemetryBar, "PIXEL",   _lblPixelVal,  x: 165, w: 77);
+        AddTelemetryColumn(telemetryBar, "GRIGLIA", _lblGridVal,   x: 4,   w: 94);
+        AddTelemetryColumn(telemetryBar, "COLORI",  _lblColorsVal, x: 105, w: 94);
+        AddTelemetryColumn(telemetryBar, "PIXEL",   _lblPixelVal,  x: 207, w: 93);
         _viewBot.Controls.Add(telemetryBar);
 
-        _viewBot.Controls.Add(CreateSectionHeader("MOD IN-GAME", new Point(2, 56)));
+        // B. Pulsanti Azione Principali ben visibili e facilissimi da cliccare
+        _btnStart = new ModButton("▶  AVVIA BOT", primary: true)
+        {
+            Location = new Point(0, 56),
+            Size = new Size(304, 42)
+        };
+        _btnStart.Click += (_, _) => StartStopRequested?.Invoke();
+        _viewBot.Controls.Add(_btnStart);
+
+        _btnCompleteColor = new ModButton("⚡ COLORE", primary: false)
+        {
+            Location = new Point(0, 105),
+            Size = new Size(148, 34)
+        };
+        _btnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
+        _viewBot.Controls.Add(_btnCompleteColor);
+
+        _btnFocusMissing = new ModButton("◎ TROVA PIXEL", primary: false)
+        {
+            Location = new Point(156, 105),
+            Size = new Size(148, 34)
+        };
+        _btnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
+        _viewBot.Controls.Add(_btnFocusMissing);
+
+        // C. Sezione MOD IN-GAME (4 righe ampie da 38px)
+        _viewBot.Controls.Add(CreateSectionHeader("MOD IN-GAME", new Point(2, 148)));
 
         var modCard = new ModCardPanel
         {
-            Location = new Point(0, 73),
-            Size = new Size(244, 110)
+            Location = new Point(0, 165),
+            Size = new Size(304, 158)
+        };
+        modCard.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 12, 118, modCard.Width - 12, 118);
         };
 
         _rowModNoErrors = new ModToggleRow("No-Errori")
         {
-            Location = new Point(2, 2),
-            Size = new Size(240, 35),
+            Location = new Point(4, 4),
+            Size = new Size(296, 37),
             ShowBottomDivider = true
         };
         _rowModNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
@@ -288,28 +326,51 @@ internal sealed class MainForm : Form, IModMenuView
 
         _rowModHighlighter = new ModToggleRow("Evidenziatore")
         {
-            Location = new Point(2, 37),
-            Size = new Size(240, 35),
+            Location = new Point(4, 41),
+            Size = new Size(296, 37),
             ShowBottomDivider = true
         };
         _rowModHighlighter.Click += (_, _) => ToggleHighlighterRequested?.Invoke();
         modCard.Controls.Add(_rowModHighlighter);
 
+        var lblHighStyle = new Label
+        {
+            Text = "Colore Evidenzia",
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 88),
+            Size = new Size(144, 20)
+        };
+        modCard.Controls.Add(lblHighStyle);
+
+        _ddHighlightStyle = new DarkDropdown(new[] { "Grigio", "Ciano", "Giallo", "Anteprima" }, "Grigio")
+        {
+            Location = new Point(176, 83),
+            Size = new Size(116, 28)
+        };
+        _ddHighlightStyle.SelectionChanged += val =>
+        {
+            int style = val switch { "Ciano" => 1, "Giallo" => 2, "Anteprima" => 3, _ => 0 };
+            HighlightStyleChanged?.Invoke(style);
+        };
+        modCard.Controls.Add(_ddHighlightStyle);
+
         var lblBrush = new Label
         {
             Text = "Pennello",
-            Font = new Font("Segoe UI", 8.75f),
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(12, 81),
-            Size = new Size(92, 18)
+            Location = new Point(14, 128),
+            Size = new Size(120, 20)
         };
         modCard.Controls.Add(lblBrush);
 
         _ddBrushSize = new DarkDropdown(new[] { "1×1", "3×3", "5×5" }, "1×1")
         {
-            Location = new Point(156, 77),
-            Size = new Size(76, 25)
+            Location = new Point(176, 123),
+            Size = new Size(116, 28)
         };
         _ddBrushSize.SelectionChanged += val =>
         {
@@ -320,124 +381,89 @@ internal sealed class MainForm : Form, IModMenuView
 
         _viewBot.Controls.Add(modCard);
 
-        _viewBot.Controls.Add(CreateSectionHeader("BOT", new Point(2, 193)));
+        // D. Sezione BOT (Motore + Velocità affiancati + Stato + Calibra / Reset)
+        _viewBot.Controls.Add(CreateSectionHeader("IMPOSTAZIONI BOT", new Point(2, 331)));
 
         var botCard = new ModCardPanel
         {
-            Location = new Point(0, 210),
-            Size = new Size(244, 158)
-        };
-        botCard.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 10, 36, botCard.Width - 10, 36);
-            e.Graphics.DrawLine(pen, 10, 72, botCard.Width - 10, 72);
+            Location = new Point(0, 348),
+            Size = new Size(304, 108)
         };
 
         var lblEngine = new Label
         {
-            Text = "Motore",
-            Font = new Font("Segoe UI", 8.5f),
+            Text = "MOTORE",
+            Font = new Font("Consolas", 7.25f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(12, 9),
-            Size = new Size(88, 18)
+            Location = new Point(12, 7),
+            Size = new Size(80, 13)
         };
         botCard.Controls.Add(lblEngine);
 
         _ddEngineMode = new DarkDropdown(new[] { "In-Engine", "Cursore" }, "In-Engine")
         {
-            Location = new Point(124, 5),
-            Size = new Size(108, 25)
+            Location = new Point(10, 21),
+            Size = new Size(138, 28)
         };
         botCard.Controls.Add(_ddEngineMode);
 
         var lblSpeed = new Label
         {
-            Text = "Velocità",
-            Font = new Font("Segoe UI", 8.5f),
+            Text = "VELOCITÀ",
+            Font = new Font("Consolas", 7.25f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(12, 45),
-            Size = new Size(88, 18)
+            Location = new Point(158, 7),
+            Size = new Size(90, 13)
         };
         botCard.Controls.Add(lblSpeed);
 
         _ddSpeed = new DarkDropdown(new[] { "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x", "Istantaneo" }, "1.0x")
         {
-            Location = new Point(124, 41),
-            Size = new Size(108, 25)
+            Location = new Point(156, 21),
+            Size = new Size(138, 28)
         };
         botCard.Controls.Add(_ddSpeed);
 
         _lblStatusDot.Text = "●";
-        _lblStatusDot.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+        _lblStatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         _lblStatusDot.ForeColor = ModTheme.TextMuted;
         _lblStatusDot.BackColor = ModTheme.Surface;
-        _lblStatusDot.Location = new Point(11, 78);
+        _lblStatusDot.Location = new Point(12, 54);
         _lblStatusDot.Size = new Size(14, 16);
         botCard.Controls.Add(_lblStatusDot);
 
         _lblCalibStatus.Text = "In attesa di un disegno...";
-        _lblCalibStatus.Font = new Font("Segoe UI", 8f);
+        _lblCalibStatus.Font = new Font("Consolas", 8.25f, FontStyle.Bold);
         _lblCalibStatus.ForeColor = ModTheme.Text;
         _lblCalibStatus.BackColor = ModTheme.Surface;
-        _lblCalibStatus.Location = new Point(26, 78);
-        _lblCalibStatus.Size = new Size(206, 16);
+        _lblCalibStatus.Location = new Point(28, 54);
+        _lblCalibStatus.Size = new Size(262, 16);
         botCard.Controls.Add(_lblCalibStatus);
 
-        _btnFocusMissing = new ModButton("◎ Trova", primary: false)
+        _btnAutoCalib = new ModButton("✦ CALIBRA", primary: false)
         {
-            Location = new Point(10, 99),
-            Size = new Size(109, 24),
-            CornerRadius = 6f
-        };
-        _btnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
-        botCard.Controls.Add(_btnFocusMissing);
-
-        _btnCompleteColor = new ModButton("⚡ Colore", primary: false)
-        {
-            Location = new Point(125, 99),
-            Size = new Size(109, 24),
-            CornerRadius = 6f
-        };
-        _btnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
-        botCard.Controls.Add(_btnCompleteColor);
-
-        _btnAutoCalib = new ModButton("✦ Calibra", primary: false)
-        {
-            Location = new Point(10, 127),
-            Size = new Size(109, 24),
-            CornerRadius = 6f
+            Location = new Point(10, 73),
+            Size = new Size(138, 26)
         };
         _btnAutoCalib.Click += (_, _) => AutoCalibrateRequested?.Invoke();
         botCard.Controls.Add(_btnAutoCalib);
 
-        _btnReset = new ModButton("↺ Reset", primary: false)
+        _btnReset = new ModButton("↺ RESET", primary: false)
         {
-            Location = new Point(125, 127),
-            Size = new Size(109, 24),
-            CornerRadius = 6f
+            Location = new Point(156, 73),
+            Size = new Size(138, 26)
         };
         _btnReset.Click += (_, _) => ResetCalibrationRequested?.Invoke();
         botCard.Controls.Add(_btnReset);
 
         _viewBot.Controls.Add(botCard);
-
-        _btnStart = new ModButton("▶   AVVIA", primary: true)
-        {
-            Location = new Point(0, 378),
-            Size = new Size(244, 38),
-            CornerRadius = 8f
-        };
-        _btnStart.Click += (_, _) => StartStopRequested?.Invoke();
-        _viewBot.Controls.Add(_btnStart);
-
         Controls.Add(_viewBot);
 
-        // 4. Vista 2: Tasti
-        _viewKeys.Location = new Point(16, 83);
-        _viewKeys.Size = new Size(244, 416);
+        // ── 4. VISTA 2: TASTI ─────────────────────────────────────────────────
+        _viewKeys.Location = new Point(16, 91);
+        _viewKeys.Size = new Size(304, 458);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
@@ -446,13 +472,13 @@ internal sealed class MainForm : Form, IModMenuView
         var keysCard = new ModCardPanel
         {
             Location = new Point(0, 18),
-            Size = new Size(244, 168)
+            Size = new Size(304, 186)
         };
         keysCard.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
             for (int r = 1; r < 4; r++)
-                e.Graphics.DrawLine(pen, 10, r * 42, keysCard.Width - 10, r * 42);
+                e.Graphics.DrawLine(pen, 12, r * 46, keysCard.Width - 12, r * 46);
         };
 
         _btnKeyAuto   = AddKeyRecorderRow(keysCard, "AutoCalibra",       "F1", row: 0);
@@ -461,50 +487,48 @@ internal sealed class MainForm : Form, IModMenuView
         _btnKeyToggle = AddKeyRecorderRow(keysCard, "Mostra / Nascondi", "N",  row: 3);
         _viewKeys.Controls.Add(keysCard);
 
-        var btnSaveKeys = new ModButton("✓   SALVA", primary: true)
+        var btnSaveKeys = new ModButton("✓  SALVA", primary: true)
         {
-            Location = new Point(0, 200),
-            Size = new Size(244, 38),
-            CornerRadius = 8f
+            Location = new Point(0, 218),
+            Size = new Size(304, 42)
         };
         btnSaveKeys.Click += (_, _) => SaveHotkeysRequested?.Invoke();
         _viewKeys.Controls.Add(btnSaveKeys);
 
         Controls.Add(_viewKeys);
 
-        // 5. Footer
-        _progressBar.Location = new Point(16, 508);
-        _progressBar.Size = new Size(244, 4);
+        // ── 5. FOOTER PIXEL-ART ───────────────────────────────────────────────
+        _progressBar.Location = new Point(16, 556);
+        _progressBar.Size = new Size(304, 10);
         Controls.Add(_progressBar);
 
-        _lblProgress.Font = new Font("Segoe UI", 7.5f);
+        _lblProgress.Font = new Font("Consolas", 8f, FontStyle.Bold);
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 516);
-        _lblProgress.Size = new Size(244, 16);
+        _lblProgress.Location = new Point(16, 570);
+        _lblProgress.Size = new Size(304, 18);
         Controls.Add(_lblProgress);
     }
 
     private static Label CreateSectionHeader(string text, Point loc) => new()
     {
         Text = text,
-        Font = new Font("Segoe UI", 7f, FontStyle.Bold),
-        ForeColor = ModTheme.TextMuted,
+        Font = new Font("Consolas", 8f, FontStyle.Bold),
+        ForeColor = ModTheme.Accent,
         BackColor = ModTheme.Base,
         Location = loc,
-        Size = new Size(200, 13)
+        Size = new Size(260, 15)
     };
 
     private static ModButton CreateHeaderIconButton(string text, Point loc) => new(text, primary: false)
     {
         Location = loc,
-        Size = new Size(24, 24),
-        CornerRadius = 6f,
-        Font = new Font("Segoe UI", 8f, FontStyle.Bold),
-        CustomFill = ModTheme.Base,
+        Size = new Size(28, 28),
+        Font = new Font("Consolas", 9.5f, FontStyle.Bold),
+        CustomFill = ModTheme.Surface,
         CustomHover = ModTheme.SurfaceHover,
-        CustomText = ModTheme.TextMuted
+        CustomText = ModTheme.Text
     };
 
     private static void AddTelemetryColumn(Panel parent, string caption, Label valLabel, int x, int w)
@@ -512,43 +536,42 @@ internal sealed class MainForm : Form, IModMenuView
         parent.Controls.Add(new Label
         {
             Text = caption,
-            Font = new Font("Segoe UI", 6.5f, FontStyle.Bold),
+            Font = new Font("Consolas", 7.25f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
             TextAlign = ContentAlignment.MiddleCenter,
             Location = new Point(x, 6),
-            Size = new Size(w, 13)
+            Size = new Size(w, 14)
         });
 
         valLabel.Text = "—";
-        valLabel.Font = new Font("Segoe UI", 8.75f, FontStyle.Bold);
+        valLabel.Font = new Font("Consolas", 10f, FontStyle.Bold);
         valLabel.ForeColor = ModTheme.Text;
         valLabel.BackColor = ModTheme.Surface;
         valLabel.TextAlign = ContentAlignment.MiddleCenter;
-        valLabel.Location = new Point(x, 20);
-        valLabel.Size = new Size(w, 19);
+        valLabel.Location = new Point(x, 21);
+        valLabel.Size = new Size(w, 20);
         parent.Controls.Add(valLabel);
     }
 
     private ModButton AddKeyRecorderRow(Panel parent, string labelText, string initialKey, int row)
     {
-        int y = row * 42;
+        int y = row * 46;
         parent.Controls.Add(new Label
         {
             Text = labelText,
-            Font = new Font("Segoe UI", 8.5f),
+            Font = new Font("Consolas", 9.25f, FontStyle.Bold),
             ForeColor = ModTheme.Text,
             BackColor = ModTheme.Surface,
-            Location = new Point(12, y + 12),
-            Size = new Size(134, 18)
+            Location = new Point(14, y + 14),
+            Size = new Size(162, 18)
         });
 
         var keyBtn = new ModButton(initialKey, primary: false)
         {
-            Location = new Point(150, y + 8),
-            Size = new Size(82, 26),
-            CornerRadius = 6f,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Bold)
+            Location = new Point(188, y + 8),
+            Size = new Size(102, 30),
+            Font = new Font("Consolas", 9f, FontStyle.Bold)
         };
         keyBtn.Click += (_, _) =>
         {
@@ -642,6 +665,11 @@ internal sealed class MainForm : Form, IModMenuView
         _ddBrushSize.SelectedItem = radius switch { 1 => "3×3", 2 => "5×5", _ => "1×1" };
     }
 
+    public void SetHighlightStyle(int style)
+    {
+        _ddHighlightStyle.SelectedItem = style switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
+    }
+
     public void SetTelemetry(string grid, string colors, string pixel)
     {
         _lblGridVal.Text   = grid;
@@ -661,7 +689,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     public void SetRunningState(bool isRunning)
     {
-        _btnStart.Text = isRunning ? "■   FERMA" : "▶   AVVIA";
+        _btnStart.Text = isRunning ? "■  FERMA BOT" : "▶  AVVIA BOT";
         _btnStart.Invalidate();
     }
 

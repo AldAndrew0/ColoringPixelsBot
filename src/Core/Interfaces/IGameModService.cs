@@ -17,5 +17,7 @@ internal interface IGameModService
 
     int GetBrushRadius();
     bool SetBrushRadius(int radius, out string statusMessage);
+    int GetHighlightStyle();
+    bool SetHighlightStyle(int style, out string statusMessage);
     bool FocusMissingPixel(out string statusMessage);
 }

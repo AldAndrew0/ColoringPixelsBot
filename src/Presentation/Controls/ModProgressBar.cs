@@ -1,12 +1,14 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Presentation.Theme;
 
 namespace PixelBot.Presentation.Controls;
 
+/// <summary>
+/// Barra di avanzamento incorniciata in pixel-art con riempimento Oro Coloring Pixels.
+/// </summary>
 internal sealed class ModProgressBar : Control
 {
     private int _percent;
@@ -38,23 +40,16 @@ internal sealed class ModProgressBar : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
+        ModTheme.DrawPixelBevelBox(g, ClientRectangle, ModTheme.TrackOff, ModTheme.BevelShadow, ModTheme.BevelLight, shadowDepth: 1);
 
-        using var bg = new SolidBrush(BackColor);
-        g.FillRectangle(bg, ClientRectangle);
-
-        var trackRect = new RectangleF(0, 0, Width - 1, Height - 1);
-        using var trackPath = ModTheme.CreateRoundedRect(trackRect, Height / 2f);
-        using var trackBrush = new SolidBrush(ModTheme.Surface);
-        g.FillPath(trackBrush, trackPath);
-
-        if (_percent > 0)
+        if (_percent > 0 && Width > 6)
         {
-            float fillW = Math.Max(Height, ((Width - 1) * _percent) / 100f);
-            var fillRect = new RectangleF(0, 0, fillW, Height - 1);
-            using var fillPath = ModTheme.CreateRoundedRect(fillRect, Height / 2f);
-            using var fillBrush = new SolidBrush(ModTheme.Accent);
-            g.FillPath(fillBrush, fillPath);
+            int innerW = Width - 4;
+            int fillW = Math.Max(4, (innerW * _percent) / 100);
+            using var fill = new SolidBrush(ModTheme.Accent);
+            g.FillRectangle(fill, 2, 2, fillW, Height - 4);
+            using var hi = new SolidBrush(ModTheme.AccentLight);
+            g.FillRectangle(hi, 2, 2, fillW, 2);
         }
     }
 }

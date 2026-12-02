@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Presentation.Theme;
 
 namespace PixelBot.Presentation.Controls;
 
+/// <summary>
+/// Riga Mod Menu stile Coloring Pixels: ampia, facile da cliccare, con switch pixel-art ON/OFF.
+/// </summary>
 internal sealed class ModToggleRow : Control
 {
     private bool _checked;
@@ -37,7 +39,7 @@ internal sealed class ModToggleRow : Control
                  ControlStyles.ResizeRedraw, true);
         BackColor = ModTheme.Surface;
         ForeColor = ModTheme.Text;
-        Font = new Font("Segoe UI", 8.75f, FontStyle.Regular);
+        Font = new Font("Consolas", 9.5f, FontStyle.Bold);
         Cursor = Cursors.Hand;
 
         MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
@@ -47,20 +49,19 @@ internal sealed class ModToggleRow : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
 
         using (var bg = new SolidBrush(_hovered ? ModTheme.SurfaceHover : BackColor))
-        {
             g.FillRectangle(bg, 0, 0, Width, Height);
-        }
 
+        // Barra pixel oro a sinistra quando attivo
         if (_checked)
         {
             using var bar = new SolidBrush(ModTheme.Accent);
-            g.FillRectangle(bar, 0, 8, 2.5f, Height - 16);
+            g.FillRectangle(bar, 2, 7, 4, Height - 14);
         }
 
-        Rectangle textRect = new Rectangle(12, 0, Width - 62, Height);
+        // Etichetta voce
+        Rectangle textRect = new Rectangle(14, 0, Width - 82, Height);
         TextRenderer.DrawText(
             g,
             Text,
@@ -69,32 +70,40 @@ internal sealed class ModToggleRow : Control
             _checked ? ModTheme.Text : ModTheme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-        const int swW = 34;
-        const int swH = 18;
+        // Interruttore Pixel-Art ON/OFF (54×22) facile da notare
+        const int swW = 54;
+        const int swH = 22;
         int swX = Width - swW - 12;
         int swY = (Height - swH) / 2;
+        var swRect = new Rectangle(swX, swY, swW, swH);
 
-        var trackRect = new RectangleF(swX, swY, swW, swH);
-        using var trackPath = ModTheme.CreateRoundedRect(trackRect, swH / 2f);
-        using var trackBrush = new SolidBrush(_checked ? ModTheme.Accent : ModTheme.TrackOff);
-        g.FillPath(trackBrush, trackPath);
-
-        if (!_checked)
+        if (_checked)
         {
-            using var trackBorder = new Pen(ModTheme.Hairline, 1f);
-            g.DrawPath(trackBorder, trackPath);
+            ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.Accent, ModTheme.AccentLight, ModTheme.AccentShadow, shadowDepth: 2);
+            using var knob = new SolidBrush(ModTheme.TextOnAccent);
+            g.FillRectangle(knob, swRect.Right - 14, swRect.Y + 4, 8, swH - 10);
+            TextRenderer.DrawText(
+                g, "ON", new Font("Consolas", 7.5f, FontStyle.Bold),
+                new Rectangle(swRect.X + 4, swRect.Y, 32, swH - 2),
+                ModTheme.TextOnAccent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
-
-        const int knobSize = 12;
-        int knobX = _checked ? (swX + swW - knobSize - 3) : (swX + 3);
-        int knobY = swY + (swH - knobSize) / 2;
-        using var knobBrush = new SolidBrush(_checked ? ModTheme.TextOnAccent : ModTheme.TextMuted);
-        g.FillEllipse(knobBrush, knobX, knobY, knobSize, knobSize);
+        else
+        {
+            ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.TrackOff, ModTheme.BevelShadow, ModTheme.BevelLight, shadowDepth: 1);
+            using var knob = new SolidBrush(ModTheme.TextMuted);
+            g.FillRectangle(knob, swRect.X + 5, swRect.Y + 5, 8, swH - 10);
+            TextRenderer.DrawText(
+                g, "OFF", new Font("Consolas", 7.5f, FontStyle.Bold),
+                new Rectangle(swRect.X + 14, swRect.Y, 34, swH),
+                ModTheme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
 
         if (ShowBottomDivider)
         {
-            using var divPen = new Pen(ModTheme.Hairline, 1f);
-            g.DrawLine(divPen, 10, Height - 1, Width - 10, Height - 1);
+            using var divBrush = new SolidBrush(ModTheme.Hairline);
+            g.FillRectangle(divBrush, 10, Height - 2, Width - 20, 1);
         }
     }
 }

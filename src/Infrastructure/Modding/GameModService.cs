@@ -122,6 +122,55 @@ internal sealed class GameModService : IGameModService
         return _ipc.ReadBrushRadius(_locator.FindManagedDirectory());
     }
 
+    public int GetHighlightStyle()
+    {
+        return _ipc.ReadHighlightStyle(_locator.FindManagedDirectory());
+    }
+
+    public bool SetHighlightStyle(int style, out string statusMessage)
+    {
+        statusMessage = string.Empty;
+        string? managedDir = _locator.FindManagedDirectory();
+        if (string.IsNullOrEmpty(managedDir))
+        {
+            statusMessage = "Cartella Coloring Pixels non trovata";
+            return false;
+        }
+
+        try
+        {
+            int clamped = Math.Clamp(style, 0, 3);
+            _ipc.WriteHighlightStyle(managedDir, clamped);
+
+            string label = clamped switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
+            if (_patcher.IsHookV4Installed(managedDir))
+            {
+                statusMessage = $"Evidenzia: {label}";
+                return true;
+            }
+
+            if (_locator.IsGameRunning())
+            {
+                statusMessage = $"Salvato ({label}) — riavvia 1 volta";
+                return true;
+            }
+
+            if (_patcher.InstallOrUpgradeIlHook(managedDir, out string err))
+            {
+                statusMessage = $"Evidenzia {label} pronto";
+                return true;
+            }
+
+            statusMessage = "Errore patch DLL: " + err;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Errore evidenzia: " + ex.Message;
+            return false;
+        }
+    }
+
     public bool SetBrushRadius(int radius, out string statusMessage)
     {
         statusMessage = string.Empty;

@@ -1,12 +1,14 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Presentation.Theme;
 
 namespace PixelBot.Presentation.Controls;
 
+/// <summary>
+/// Dropdown 100% custom in stile pixel-art Coloring Pixels.
+/// </summary>
 internal sealed class DarkDropdown : Control
 {
     private readonly string[] _items;
@@ -42,16 +44,16 @@ internal sealed class DarkDropdown : Control
                  ControlStyles.ResizeRedraw, true);
 
         Cursor = Cursors.Hand;
-        Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        Font = new Font("Consolas", 8.75f, FontStyle.Bold);
 
         _menu = new ContextMenuStrip
         {
             ShowImageMargin = false,
             BackColor = ModTheme.Surface,
             ForeColor = ModTheme.Text,
-            Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
+            Font = new Font("Consolas", 8.75f, FontStyle.Bold),
             Renderer = new ModMenuRenderer(),
-            Padding = new Padding(1)
+            Padding = new Padding(2)
         };
 
         for (int i = 0; i < _items.Length; i++)
@@ -61,7 +63,7 @@ internal sealed class DarkDropdown : Control
             {
                 ForeColor = ModTheme.Text,
                 BackColor = ModTheme.Surface,
-                Padding = new Padding(4, 3, 4, 3)
+                Padding = new Padding(6, 4, 6, 4)
             };
             item.Click += (_, _) =>
             {
@@ -80,9 +82,9 @@ internal sealed class DarkDropdown : Control
             {
                 foreach (ToolStripItem tsi in _menu.Items)
                     tsi.AutoSize = false;
-                int itemWidth = Math.Max(92, Width - 2);
+                int itemWidth = Math.Max(104, Width - 2);
                 foreach (ToolStripItem tsi in _menu.Items)
-                    tsi.Size = new Size(itemWidth, 24);
+                    tsi.Size = new Size(itemWidth, 26);
 
                 _menu.Show(this, new Point(0, Height + 2));
             }
@@ -98,16 +100,16 @@ internal sealed class DarkDropdown : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = ModTheme.CreateRoundedRect(rect, 6f);
-        using var bgBrush = new SolidBrush(_isHovered ? ModTheme.SurfaceHover : ModTheme.Base);
-        using var borderPen = new Pen(_isHovered ? ModTheme.Accent : ModTheme.Hairline, 1f);
-        g.FillPath(bgBrush, path);
-        g.DrawPath(borderPen, path);
+        ModTheme.DrawPixelBevelBox(
+            g,
+            ClientRectangle,
+            _isHovered ? ModTheme.SurfaceHover : ModTheme.TrackOff,
+            _isHovered ? ModTheme.Accent : ModTheme.BevelLight,
+            ModTheme.BevelShadow,
+            shadowDepth: 2);
 
-        Rectangle textRect = new Rectangle(9, 0, Width - 24, Height);
+        Rectangle textRect = new Rectangle(9, 0, Width - 26, Height - 1);
         TextRenderer.DrawText(
             g,
             SelectedItem,
@@ -116,19 +118,12 @@ internal sealed class DarkDropdown : Control
             ModTheme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-        int cx = Width - 12;
-        int cy = Height / 2;
-        using var arrowPen = new Pen(ModTheme.Accent, 1.6f)
-        {
-            StartCap = LineCap.Round,
-            EndCap   = LineCap.Round,
-            LineJoin = LineJoin.Round
-        };
-        g.DrawLines(arrowPen, new[]
-        {
-            new Point(cx - 3, cy - 1),
-            new Point(cx,     cy + 2),
-            new Point(cx + 3, cy - 1)
-        });
+        // Freccia pixel-art Oro a gradini
+        int cx = Width - 14;
+        int cy = (Height / 2) - 2;
+        using var arrow = new SolidBrush(ModTheme.Accent);
+        g.FillRectangle(arrow, cx - 4, cy,     9, 2);
+        g.FillRectangle(arrow, cx - 2, cy + 2, 5, 2);
+        g.FillRectangle(arrow, cx,     cy + 4, 1, 2);
     }
 }

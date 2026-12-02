@@ -18,24 +18,28 @@ internal sealed class AssemblyIlPatcher
     private const string FieldHookV31       = "PB_HookV31";
     private const string FieldHookV40       = "PB_HookV40";
     private const string FieldHookV41       = "PB_HookV41";
-    private const string FieldHookV42       = "PB_HookV42";
-    private const string FieldEngineMode    = "PB_EngineMode";
-    private const string FieldEngineBudget  = "PB_EngineBudget";
-    private const string FieldBrushRadius   = "PB_BrushRadius";
-    private const string FieldFocusIdx      = "PB_FocusIdx";
-    private const string MethodSyncFlags    = "PB_SyncFlags";
-    private const string MethodExportState  = "PB_ExportFullState";
-    private const string MethodInEngineStep = "PB_InEngineStep";
-    private const string MethodApplyBrush   = "PB_ApplyBrush";
-    private const string MethodFocusMissing = "PB_FocusMissingPixel";
+    private const string FieldHookV42         = "PB_HookV42";
+    private const string FieldHookV43         = "PB_HookV43";
+    private const string FieldEngineMode      = "PB_EngineMode";
+    private const string FieldEngineBudget    = "PB_EngineBudget";
+    private const string FieldBrushRadius     = "PB_BrushRadius";
+    private const string FieldFocusIdx        = "PB_FocusIdx";
+    private const string FieldHighlightStyle  = "PB_HighlightStyle";
+    private const string MethodSyncFlags      = "PB_SyncFlags";
+    private const string MethodExportState    = "PB_ExportFullState";
+    private const string MethodInEngineStep   = "PB_InEngineStep";
+    private const string MethodApplyBrush     = "PB_ApplyBrush";
+    private const string MethodFocusMissing   = "PB_FocusMissingPixel";
+    private const string MethodGetHighColor   = "PB_GetHighlightColor";
 
-    private const string FlagFileNoErrors    = GameStateIpcBridge.FlagFileNoErrors;
-    private const string FlagFileHighlighter = GameStateIpcBridge.FlagFileHighlighter;
-    private const string FlagFileSyncReq     = GameStateIpcBridge.FlagFileSyncReq;
-    private const string StateFileName       = GameStateIpcBridge.StateFileName;
-    private const string EngineCmdFileName   = GameStateIpcBridge.EngineCmdFileName;
-    private const string BrushCfgFileName    = GameStateIpcBridge.BrushCfgFileName;
-    private const string FocusReqFileName    = GameStateIpcBridge.FocusReqFileName;
+    private const string FlagFileNoErrors       = GameStateIpcBridge.FlagFileNoErrors;
+    private const string FlagFileHighlighter    = GameStateIpcBridge.FlagFileHighlighter;
+    private const string FlagFileSyncReq        = GameStateIpcBridge.FlagFileSyncReq;
+    private const string StateFileName          = GameStateIpcBridge.StateFileName;
+    private const string EngineCmdFileName      = GameStateIpcBridge.EngineCmdFileName;
+    private const string BrushCfgFileName       = GameStateIpcBridge.BrushCfgFileName;
+    private const string FocusReqFileName       = GameStateIpcBridge.FocusReqFileName;
+    private const string HighlightStyleFileName = GameStateIpcBridge.HighlightStyleFileName;
 
     private readonly SteamGameLocator _locator;
 
@@ -111,11 +115,13 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHookV40) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV41) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV42) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV43) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
                    clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
                    clickTest.Methods.Any(m => m.Name == MethodApplyBrush) &&
-                   clickTest.Methods.Any(m => m.Name == MethodFocusMissing);
+                   clickTest.Methods.Any(m => m.Name == MethodFocusMissing) &&
+                   clickTest.Methods.Any(m => m.Name == MethodGetHighColor);
         }
         catch
         {
@@ -1106,6 +1112,7 @@ internal sealed class AssemblyIlPatcher
             }
 
             // ── C. INSTALLA / AGGIORNA HOOK V4.0 (MOTORE IN-ENGINE MOUSE LIBERO) ────
+            FieldDefinition fldHighRef = clickTest.Fields.First(f => f.Name == FieldHighlighter);
             FieldDefinition? fldHookV40 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV40);
             if (fldHookV40 == null)
             {
@@ -1125,6 +1132,20 @@ internal sealed class AssemblyIlPatcher
             {
                 fldHookV42 = new FieldDefinition(FieldHookV42, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
                 clickTest.Fields.Add(fldHookV42);
+            }
+
+            FieldDefinition? fldHookV43 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV43);
+            if (fldHookV43 == null)
+            {
+                fldHookV43 = new FieldDefinition(FieldHookV43, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV43);
+            }
+
+            FieldDefinition? fldHighStyle = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHighlightStyle);
+            if (fldHighStyle == null)
+            {
+                fldHighStyle = new FieldDefinition(FieldHighlightStyle, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Int32);
+                clickTest.Fields.Add(fldHighStyle);
             }
 
             FieldDefinition? fldEngMode = clickTest.Fields.FirstOrDefault(f => f.Name == FieldEngineMode);
@@ -1213,11 +1234,15 @@ internal sealed class AssemblyIlPatcher
             mEng.Body.Variables.Add(vMv);
             mEng.Body.Variables.Add(vC);
 
-            string engineCmdFull = Path.Combine(managedDir, EngineCmdFileName);
-            string brushCfgFull  = Path.Combine(managedDir, BrushCfgFileName);
-            string focusReqFull  = Path.Combine(managedDir, FocusReqFileName);
+            string engineCmdFull  = Path.Combine(managedDir, EngineCmdFileName);
+            string brushCfgFull   = Path.Combine(managedDir, BrushCfgFileName);
+            string focusReqFull   = Path.Combine(managedDir, FocusReqFileName);
+            string highStyleFull  = Path.Combine(managedDir, HighlightStyleFileName);
             ILProcessor ilE = mEng.Body.GetILProcessor();
 
+            Instruction lblHighStyleChk = ilE.Create(OpCodes.Ldstr, highStyleFull);
+            Instruction lblHighStyleDef = ilE.Create(OpCodes.Ldc_I4_0);
+            Instruction lblHighStyleApply = ilE.Create(OpCodes.Ldloc_0);
             Instruction lblBrushCheck   = ilE.Create(OpCodes.Ldstr, brushCfgFull);
             Instruction lblBrushZero    = ilE.Create(OpCodes.Ldc_I4_0);
             Instruction lblCmdMode2     = ilE.Create(OpCodes.Ldc_I4_2);
@@ -1241,7 +1266,7 @@ internal sealed class AssemblyIlPatcher
             Instruction lblSkipDelCmd   = ilE.Create(OpCodes.Ldarg_0);
             Instruction lblEngRet       = ilE.Create(OpCodes.Ret);
 
-            // 1. Sincronizza pb_focus.req, pb_brush.cfg e pb_engine.cmd ogni 8 frame: if ((PB_Tick & 7) == 0)
+            // 1. Sincronizza pb_focus.req, pb_highlight_style.cfg, pb_brush.cfg e pb_engine.cmd ogni 8 frame
             ilE.Emit(OpCodes.Ldsfld, fldTick);
             ilE.Emit(OpCodes.Ldc_I4_7);
             ilE.Emit(OpCodes.And);
@@ -1250,11 +1275,47 @@ internal sealed class AssemblyIlPatcher
             // 1.0 Controlla richiesta Trova Pixel Mancante (pb_focus.req)
             ilE.Emit(OpCodes.Ldstr, focusReqFull);
             ilE.Emit(OpCodes.Call, fileExistsRef);
-            ilE.Emit(OpCodes.Brfalse, lblBrushCheck);
+            ilE.Emit(OpCodes.Brfalse, lblHighStyleChk);
             ilE.Emit(OpCodes.Ldstr, focusReqFull);
             ilE.Emit(OpCodes.Call, fileDeleteRef);
             ilE.Emit(OpCodes.Ldarg_0);
             ilE.Emit(OpCodes.Call, mFocus);
+
+            // 1.0b Legge pb_highlight_style.cfg -> PB_HighlightStyle (0..3) e aggiorna live se cambiato
+            ilE.Append(lblHighStyleChk);
+            ilE.Emit(OpCodes.Call, fileExistsRef);
+            ilE.Emit(OpCodes.Brfalse, lblHighStyleDef);
+
+            ilE.Emit(OpCodes.Ldstr, highStyleFull);
+            ilE.Emit(OpCodes.Call, fileReadAllRef);
+            ilE.Emit(OpCodes.Ldloca_S, vCmd);
+            ilE.Emit(OpCodes.Call, intTryParseRef);
+            ilE.Emit(OpCodes.Brfalse, lblHighStyleDef);
+
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Ldc_I4_0);
+            ilE.Emit(OpCodes.Blt, lblHighStyleDef);
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Ldc_I4_3);
+            ilE.Emit(OpCodes.Bgt, lblHighStyleDef);
+            ilE.Emit(OpCodes.Br, lblHighStyleApply);
+
+            ilE.Append(lblHighStyleDef);
+            ilE.Emit(OpCodes.Stloc_0);
+
+            ilE.Append(lblHighStyleApply);
+            ilE.Emit(OpCodes.Ldsfld, fldHighStyle);
+            ilE.Emit(OpCodes.Beq, lblBrushCheck);
+
+            ilE.Emit(OpCodes.Ldloc_0);
+            ilE.Emit(OpCodes.Stsfld, fldHighStyle);
+            ilE.Emit(OpCodes.Ldsfld, fldHighRef);
+            ilE.Emit(OpCodes.Brfalse, lblBrushCheck);
+            ilE.Emit(OpCodes.Ldarg_0);
+            ilE.Emit(OpCodes.Ldfld, fInitialised);
+            ilE.Emit(OpCodes.Brfalse, lblBrushCheck);
+            ilE.Emit(OpCodes.Ldarg_0);
+            ilE.Emit(OpCodes.Call, mUpdateGrayscale);
 
             // 1a. Legge pb_brush.cfg -> PB_BrushRadius (0..2)
             ilE.Append(lblBrushCheck);
@@ -2147,12 +2208,133 @@ internal sealed class AssemblyIlPatcher
 
             ilF.Append(fRet);
 
+            // ── F. INSTALLA / AGGIORNA HOOK V4.3 (EVIDENZIATORE PERSONALIZZABILE) ───
+            TypeDefinition colorTypeDef = unityCore.MainModule.GetType("UnityEngine.Color");
+            TypeReference typeColorRef = mod.ImportReference(colorTypeDef);
+            MethodReference colorCtor3Ref = mod.ImportReference(colorTypeDef.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 3));
+            FieldReference colR = mod.ImportReference(colorTypeDef.Fields.First(f => f.Name == "r"));
+            FieldReference colG = mod.ImportReference(colorTypeDef.Fields.First(f => f.Name == "g"));
+            FieldReference colB = mod.ImportReference(colorTypeDef.Fields.First(f => f.Name == "b"));
+
+            FieldReference refCrossColours = (FieldReference)mUpdateGrayscale.Body.Instructions
+                .First(i => i.Operand is FieldReference fr && fr.Name == "colours").Operand;
+            MethodReference refColsGetItem = (MethodReference)mUpdateGrayscale.Body.Instructions
+                .First(i => i.Operand is MethodReference mr && mr.Name == "get_Item").Operand;
+            MethodReference refColsGetCount = (MethodReference)clickTest.Methods
+                .First(m => m.Name == "CycleDirection").Body.Instructions
+                .First(i => i.Operand is MethodReference mr && mr.Name == "get_Count" && mr.DeclaringType.FullName.Contains("Color")).Operand;
+
+            MethodDefinition? existingHighCol = clickTest.Methods.FirstOrDefault(m => m.Name == MethodGetHighColor);
+            MethodDefinition mHighCol = existingHighCol ?? new MethodDefinition(MethodGetHighColor, MethodAttributes.Public, typeColorRef);
+            if (existingHighCol == null)
+                clickTest.Methods.Add(mHighCol);
+
+            mHighCol.Body.Instructions.Clear();
+            mHighCol.Body.Variables.Clear();
+            mHighCol.Body.ExceptionHandlers.Clear();
+            mHighCol.Body.InitLocals = true;
+
+            var hcStyle = new VariableDefinition(mod.TypeSystem.Int32); // 0
+            var hcCol   = new VariableDefinition(typeColorRef);         // 1
+            mHighCol.Body.Variables.Add(hcStyle);
+            mHighCol.Body.Variables.Add(hcCol);
+
+            ILProcessor ilH = mHighCol.Body.GetILProcessor();
+            Instruction hcNot1 = ilH.Create(OpCodes.Ldloc_0);
+            Instruction hcNot2 = ilH.Create(OpCodes.Ldloc_0);
+            Instruction hcGrey = ilH.Create(OpCodes.Ldc_R4, 0.5f);
+
+            ilH.Emit(OpCodes.Ldsfld, fldHighStyle);
+            ilH.Emit(OpCodes.Stloc_0);
+
+            // Style 1: Ciano alto contrasto (0.28, 0.85, 0.92)
+            ilH.Emit(OpCodes.Ldloc_0);
+            ilH.Emit(OpCodes.Ldc_I4_1);
+            ilH.Emit(OpCodes.Bne_Un, hcNot1);
+            ilH.Emit(OpCodes.Ldc_R4, 0.28f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.85f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.92f);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Style 2: Giallo Oro (0.95, 0.80, 0.25)
+            ilH.Append(hcNot1);
+            ilH.Emit(OpCodes.Ldc_I4_2);
+            ilH.Emit(OpCodes.Bne_Un, hcNot2);
+            ilH.Emit(OpCodes.Ldc_R4, 0.95f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.80f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.25f);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Style 3: Anteprima colore reale pastello (c * 0.55 + 0.45)
+            ilH.Append(hcNot2);
+            ilH.Emit(OpCodes.Ldc_I4_3);
+            ilH.Emit(OpCodes.Bne_Un, hcGrey);
+
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Brfalse, hcGrey);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Ble, hcGrey);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossColours); ilH.Emit(OpCodes.Callvirt, refColsGetCount);
+            ilH.Emit(OpCodes.Bgt, hcGrey);
+
+            ilH.Emit(OpCodes.Ldarg_0);
+            ilH.Emit(OpCodes.Ldfld, fCrossLevel);
+            ilH.Emit(OpCodes.Ldfld, refCrossColours);
+            ilH.Emit(OpCodes.Ldarg_0);
+            ilH.Emit(OpCodes.Ldfld, fSelectedColourID);
+            ilH.Emit(OpCodes.Ldc_I4_1);
+            ilH.Emit(OpCodes.Sub);
+            ilH.Emit(OpCodes.Callvirt, refColsGetItem);
+            ilH.Emit(OpCodes.Stloc_1);
+
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colR); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colG); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colB); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Style 0 (default): Grigio classico (0.5, 0.5, 0.5)
+            ilH.Append(hcGrey);
+            ilH.Emit(OpCodes.Ldc_R4, 0.5f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.5f);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Aggiorna in-place UpdateGrayscale e SetSingleCell: sostituisce (0.5f, 0.5f, 0.5f, newobj Color) con this.PB_GetHighlightColor()
+            ReplaceHardcodedGreyWithHighlightCall(mUpdateGrayscale, mHighCol);
+            ReplaceHardcodedGreyWithHighlightCall(mSetSingleCell, mHighCol);
+
             asm.Write(tempPath);
         }
 
         File.Copy(tempPath, dllPath, overwrite: true);
         File.Delete(tempPath);
         return true;
+    }
+
+    private static void ReplaceHardcodedGreyWithHighlightCall(MethodDefinition method, MethodDefinition mHighCol)
+    {
+        ConvertShortBranchesToFull(method.Body);
+        var ins = method.Body.Instructions;
+        for (int idx = 0; idx + 3 < ins.Count; idx++)
+        {
+            if (ins[idx].OpCode == OpCodes.Ldc_R4 && ins[idx].Operand is float f0 && Math.Abs(f0 - 0.5f) < 0.001f &&
+                ins[idx + 1].OpCode == OpCodes.Ldc_R4 && ins[idx + 1].Operand is float f1 && Math.Abs(f1 - 0.5f) < 0.001f &&
+                ins[idx + 2].OpCode == OpCodes.Ldc_R4 && ins[idx + 2].Operand is float f2 && Math.Abs(f2 - 0.5f) < 0.001f &&
+                ins[idx + 3].OpCode == OpCodes.Newobj && ins[idx + 3].Operand is MethodReference mr && mr.DeclaringType.Name == "Color")
+            {
+                // Mantiene ins[idx] in-place così eventuali branch che puntavano a ins[idx] restano 100% validi!
+                ins[idx].OpCode = OpCodes.Ldarg_0;
+                ins[idx].Operand = null;
+                ins[idx + 1].OpCode = OpCodes.Call;
+                ins[idx + 1].Operand = mHighCol;
+                ins[idx + 2].OpCode = OpCodes.Nop;
+                ins[idx + 2].Operand = null;
+                ins[idx + 3].OpCode = OpCodes.Nop;
+                ins[idx + 3].Operand = null;
+            }
+        }
     }
 
     private static void ConvertShortBranchesToFull(MethodBody body)

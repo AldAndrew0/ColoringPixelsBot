@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Presentation.Theme;
 
 namespace PixelBot.Presentation.Controls;
 
+/// <summary>
+/// Pulsante 3D pixel-art stile Coloring Pixels con effetto pressione meccanica.
+/// </summary>
 internal sealed class ModButton : Control
 {
     private bool _hovered;
@@ -14,7 +16,7 @@ internal sealed class ModButton : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool IsPrimary { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public float CornerRadius { get; set; } = 7f;
+    public float CornerRadius { get; set; } = 0f;
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color? CustomFill { get; set; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -30,7 +32,7 @@ internal sealed class ModButton : Control
                  ControlStyles.UserPaint |
                  ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.ResizeRedraw, true);
-        Font = new Font("Segoe UI", primary ? 9f : 8f, FontStyle.Bold);
+        Font = new Font("Consolas", primary ? 10.5f : 8.75f, FontStyle.Bold);
         Cursor = Cursors.Hand;
 
         MouseEnter += (_, _) => { _hovered = true; Invalidate(); };
@@ -48,42 +50,40 @@ internal sealed class ModButton : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        Color fillCol;
-        Color txtCol;
+        Color fill, light, shadow, txtCol;
         if (CustomFill.HasValue)
         {
-            fillCol = _hovered && CustomHover.HasValue ? CustomHover.Value : CustomFill.Value;
-            txtCol  = CustomText ?? ModTheme.Text;
+            fill   = (_hovered && CustomHover.HasValue) ? CustomHover.Value : CustomFill.Value;
+            light  = _hovered ? ModTheme.BevelLight : fill;
+            shadow = _hovered ? ModTheme.BevelShadow : fill;
+            txtCol = _hovered ? ModTheme.Text : (CustomText ?? ModTheme.TextMuted);
         }
         else if (IsPrimary)
         {
-            fillCol = _pressed ? ModTheme.Accent : (_hovered ? ModTheme.AccentHover : ModTheme.Accent);
-            txtCol  = ModTheme.TextOnAccent;
+            fill   = _hovered ? ModTheme.AccentHover : ModTheme.Accent;
+            light  = _pressed ? ModTheme.AccentShadow : ModTheme.AccentLight;
+            shadow = ModTheme.AccentShadow;
+            txtCol = ModTheme.TextOnAccent;
         }
         else
         {
-            fillCol = _hovered ? ModTheme.SurfaceHover : ModTheme.Base;
-            txtCol  = _hovered ? ModTheme.Text : ModTheme.TextMuted;
+            fill   = _hovered ? ModTheme.SurfaceHover : ModTheme.Surface;
+            light  = _pressed ? ModTheme.BevelShadow : (_hovered ? ModTheme.Accent : ModTheme.BevelLight);
+            shadow = ModTheme.BevelShadow;
+            txtCol = _hovered ? ModTheme.Text : ModTheme.Text;
         }
 
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = ModTheme.CreateRoundedRect(rect, CornerRadius);
-        using var brush = new SolidBrush(fillCol);
-        g.FillPath(brush, path);
+        int depth = _pressed ? 1 : (IsPrimary ? 4 : 3);
+        var boxRect = new Rectangle(0, _pressed ? 1 : 0, Width, Height - (_pressed ? 1 : 0));
+        ModTheme.DrawPixelBevelBox(g, boxRect, fill, light, shadow, shadowDepth: depth);
 
-        if (!IsPrimary && !CustomFill.HasValue)
-        {
-            using var pen = new Pen(_hovered ? ModTheme.Accent : ModTheme.Hairline, 1f);
-            g.DrawPath(pen, path);
-        }
-
+        var textRect = new Rectangle(2, _pressed ? 2 : 0, Width - 4, Height - depth);
         TextRenderer.DrawText(
             g,
             Text,
             Font,
-            ClientRectangle,
+            textRect,
             txtCol,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }

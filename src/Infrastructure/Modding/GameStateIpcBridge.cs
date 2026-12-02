@@ -16,8 +16,41 @@ internal sealed class GameStateIpcBridge
     public const string FlagFileSyncReq     = "pb_sync_req.flag";
     public const string StateFileName       = "pb_state.txt";
     public const string EngineCmdFileName   = "pb_engine.cmd";
-    public const string BrushCfgFileName    = "pb_brush.cfg";
-    public const string FocusReqFileName    = "pb_focus.req";
+    public const string BrushCfgFileName       = "pb_brush.cfg";
+    public const string FocusReqFileName       = "pb_focus.req";
+    public const string HighlightStyleFileName = "pb_highlight_style.cfg";
+
+    public int ReadHighlightStyle(string? managedDir)
+    {
+        if (string.IsNullOrEmpty(managedDir))
+            return 0;
+
+        string path = Path.Combine(managedDir, HighlightStyleFileName);
+        if (!File.Exists(path))
+            return 0;
+
+        try
+        {
+            if (int.TryParse(File.ReadAllText(path).Trim(), out int s))
+                return Math.Clamp(s, 0, 3);
+        }
+        catch { }
+        return 0;
+    }
+
+    public void WriteHighlightStyle(string managedDir, int style)
+    {
+        int clamped = Math.Clamp(style, 0, 3);
+        string path = Path.Combine(managedDir, HighlightStyleFileName);
+        if (clamped <= 0)
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        else
+        {
+            File.WriteAllText(path, clamped.ToString());
+        }
+    }
 
     public void RequestFocusMissingPixel(string managedDir)
     {

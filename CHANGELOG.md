@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.3] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.3.md)
+
+### Added & Changed
+- **Evidenziatore Personalizzabile Live (`Hook v4.3` in `AssemblyIlPatcher.cs`, `GameModService.cs`, `MainForm.cs`)**: scelta live del colore di evidenziazione tra `Grigio`, `Ciano`, `Giallo` e `Anteprima` (tinta pastello del colore reale della casella) con aggiornamento immediato su `UpdateGrayscale()` e `SetSingleCell()`.
+- **Redesign Pixel-Art Stile *Coloring Pixels* (`ModTheme.cs`, `Presentation/Controls/*`, `MainForm.cs`)**: nuova palette Dark Craft + Oro Libro (`#201E26` / `#F4EFE6` / `#D8B266`), pulsanti 3D pixel-bevel molto più grandi e facili da cliccare, layout ampio `336px` con azioni principali in alto e switch `ON/OFF` pixel-art.
+- **Nuova Icona `assets/PixelBot.ico`**: icona pixel-art multi-risoluzione ispirata a *Coloring Pixels* in versione moddata (cornice libro, griglia pixel, matita diagonale e scintilla mod ciano).
+
+---
+
 ## [26.5.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.2.md)
 
 ### Added

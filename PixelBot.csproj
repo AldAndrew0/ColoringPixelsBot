@@ -11,9 +11,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>PixelBot</AssemblyName>
     <RootNamespace>PixelBot</RootNamespace>
-    <Version>26.5.2</Version>
-    <FileVersion>26.5.2.0</FileVersion>
-    <AssemblyVersion>26.5.2.0</AssemblyVersion>
+    <Version>26.5.3</Version>
+    <FileVersion>26.5.3.0</FileVersion>
+    <AssemblyVersion>26.5.3.0</AssemblyVersion>
     <Product>PixelBot</Product>
     <Company>Andrea Alduino</Company>
     <Copyright>Copyright © 2026 Andrea Alduino</Copyright>
