@@ -39,7 +39,7 @@ internal static class Program
             var modService   = new GameModService(gameLocator, ipcBridge, ilPatcher);
 
             // Application
-            var botEngine = new TargetedBotEngine(inputService, modService);
+            var botEngine = new TargetedBotEngine(modService);
 
             // Presentation (MVP View + Presenter)
             using var mainForm = new MainForm();

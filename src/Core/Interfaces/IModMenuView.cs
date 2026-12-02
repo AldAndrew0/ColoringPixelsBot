@@ -11,8 +11,6 @@ internal interface IModMenuView
     IntPtr WindowHandle { get; }
     bool IsWindowVisible { get; }
     bool IsRecordingKey { get; }
-    string SelectedEngineMode { get; }
-    string SelectedSpeed { get; }
 
     event Action? ViewShown;
     event Action? ViewClosing;
@@ -20,6 +18,7 @@ internal interface IModMenuView
     event Action? ToggleHighlighterRequested;
     event Action<int>? BrushRadiusChanged;
     event Action<int>? HighlightStyleChanged;
+    event Action<int>? SeasonalOverrideChanged;
     event Action? FocusMissingPixelRequested;
     event Action? CompleteActiveColorRequested;
     event Action? AutoCalibrateRequested;
@@ -33,6 +32,7 @@ internal interface IModMenuView
     void SetModStates(ModStates states);
     void SetBrushRadius(int radius);
     void SetHighlightStyle(int style);
+    void SetSeasonalOverride(int seasonalCode);
     void SetTelemetry(string grid, string colors, string pixel);
     void SetCalibrationStatus(string text, bool isReady);
     void SetFooterText(string text);

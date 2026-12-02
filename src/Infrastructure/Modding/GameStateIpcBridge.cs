@@ -19,6 +19,39 @@ internal sealed class GameStateIpcBridge
     public const string BrushCfgFileName       = "pb_brush.cfg";
     public const string FocusReqFileName       = "pb_focus.req";
     public const string HighlightStyleFileName = "pb_highlight_style.cfg";
+    public const string SeasonalCfgFileName    = "pb_seasonal.cfg";
+
+    public int ReadSeasonalOverride(string? managedDir)
+    {
+        if (string.IsNullOrEmpty(managedDir))
+            return -1;
+
+        string path = Path.Combine(managedDir, SeasonalCfgFileName);
+        if (!File.Exists(path))
+            return -1;
+
+        try
+        {
+            if (int.TryParse(File.ReadAllText(path).Trim(), out int s))
+                return Math.Clamp(s, -1, 7);
+        }
+        catch { }
+        return -1;
+    }
+
+    public void WriteSeasonalOverride(string managedDir, int seasonalCode)
+    {
+        int clamped = Math.Clamp(seasonalCode, -1, 7);
+        string path = Path.Combine(managedDir, SeasonalCfgFileName);
+        if (clamped < 0)
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        else
+        {
+            File.WriteAllText(path, clamped.ToString());
+        }
+    }
 
     public int ReadHighlightStyle(string? managedDir)
     {

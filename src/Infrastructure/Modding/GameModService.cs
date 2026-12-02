@@ -127,6 +127,67 @@ internal sealed class GameModService : IGameModService
         return _ipc.ReadHighlightStyle(_locator.FindManagedDirectory());
     }
 
+    public int GetSeasonalOverride()
+    {
+        return _ipc.ReadSeasonalOverride(_locator.FindManagedDirectory());
+    }
+
+    public bool SetSeasonalOverride(int seasonalCode, out string statusMessage)
+    {
+        statusMessage = string.Empty;
+        string? managedDir = _locator.FindManagedDirectory();
+        if (string.IsNullOrEmpty(managedDir))
+        {
+            statusMessage = "Cartella Coloring Pixels non trovata";
+            return false;
+        }
+
+        try
+        {
+            int clamped = Math.Clamp(seasonalCode, -1, 7);
+            _ipc.WriteSeasonalOverride(managedDir, clamped);
+
+            string label = clamped switch
+            {
+                0 => "Nessuno",
+                1 => "Halloween",
+                2 => "Natale",
+                3 => "S. Valentino",
+                4 => "S. Patrizio",
+                5 => "Diwali",
+                6 => "Pasqua",
+                7 => "Founders",
+                _ => "Auto"
+            };
+
+            if (_patcher.IsHookV4Installed(managedDir))
+            {
+                statusMessage = $"Evento: {label} (al prox livello)";
+                return true;
+            }
+
+            if (_locator.IsGameRunning())
+            {
+                statusMessage = $"Evento {label} salvato (riavvia 1 volta)";
+                return true;
+            }
+
+            if (_patcher.InstallOrUpgradeIlHook(managedDir, out string err))
+            {
+                statusMessage = $"Evento {label} pronto";
+                return true;
+            }
+
+            statusMessage = "Errore patch DLL: " + err;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Errore evento: " + ex.Message;
+            return false;
+        }
+    }
+
     public bool SetHighlightStyle(int style, out string statusMessage)
     {
         statusMessage = string.Empty;

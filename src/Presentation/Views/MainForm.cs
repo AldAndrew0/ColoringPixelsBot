@@ -38,8 +38,7 @@ internal sealed class MainForm : Form, IModMenuView
     private ModToggleRow _rowModHighlighter = null!;
     private DarkDropdown _ddHighlightStyle  = null!;
     private DarkDropdown _ddBrushSize       = null!;
-    private DarkDropdown _ddEngineMode      = null!;
-    private DarkDropdown _ddSpeed           = null!;
+    private DarkDropdown _ddSeasonal        = null!;
     private ModButton _btnFocusMissing      = null!;
     private ModButton _btnCompleteColor     = null!;
     private ModButton _btnAutoCalib         = null!;
@@ -59,8 +58,6 @@ internal sealed class MainForm : Form, IModMenuView
     public IntPtr WindowHandle => IsHandleCreated ? Handle : IntPtr.Zero;
     public bool IsWindowVisible => _isWindowVisible;
     public bool IsRecordingKey => _isRecordingKey;
-    public string SelectedEngineMode => _ddEngineMode?.SelectedItem ?? "In-Engine";
-    public string SelectedSpeed => _ddSpeed?.SelectedItem ?? "1.0x";
 
     public event Action? ViewShown;
     public event Action? ViewClosing;
@@ -68,6 +65,7 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? ToggleHighlighterRequested;
     public event Action<int>? BrushRadiusChanged;
     public event Action<int>? HighlightStyleChanged;
+    public event Action<int>? SeasonalOverrideChanged;
     public event Action? FocusMissingPixelRequested;
     public event Action? CompleteActiveColorRequested;
     public event Action? AutoCalibrateRequested;
@@ -301,18 +299,19 @@ internal sealed class MainForm : Form, IModMenuView
         _btnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
         _viewBot.Controls.Add(_btnFocusMissing);
 
-        // C. Sezione MOD IN-GAME (4 righe ampie da 38px)
+        // C. Sezione MOD IN-GAME (5 righe chiare e facili da cliccare)
         _viewBot.Controls.Add(CreateSectionHeader("MOD IN-GAME", new Point(2, 148)));
 
         var modCard = new ModCardPanel
         {
             Location = new Point(0, 165),
-            Size = new Size(304, 158)
+            Size = new Size(304, 198)
         };
         modCard.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
             e.Graphics.DrawLine(pen, 12, 118, modCard.Width - 12, 118);
+            e.Graphics.DrawLine(pen, 12, 158, modCard.Width - 12, 158);
         };
 
         _rowModNoErrors = new ModToggleRow("No-Errori")
@@ -379,81 +378,81 @@ internal sealed class MainForm : Form, IModMenuView
         };
         modCard.Controls.Add(_ddBrushSize);
 
+        var lblSeasonal = new Label
+        {
+            Text = "Evento",
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 168),
+            Size = new Size(120, 20)
+        };
+        modCard.Controls.Add(lblSeasonal);
+
+        _ddSeasonal = new DarkDropdown(
+            new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Diwali", "Pasqua", "Founders" },
+            "Auto")
+        {
+            Location = new Point(176, 163),
+            Size = new Size(116, 28)
+        };
+        _ddSeasonal.SelectionChanged += val =>
+        {
+            int code = val switch
+            {
+                "Nessuno"      => 0,
+                "Halloween"    => 1,
+                "Natale"       => 2,
+                "S. Valentino" => 3,
+                "S. Patrizio"  => 4,
+                "Diwali"       => 5,
+                "Pasqua"       => 6,
+                "Founders"     => 7,
+                _              => -1
+            };
+            SeasonalOverrideChanged?.Invoke(code);
+        };
+        modCard.Controls.Add(_ddSeasonal);
+
         _viewBot.Controls.Add(modCard);
 
-        // D. Sezione BOT (Motore + Velocità affiancati + Stato + Calibra / Reset)
-        _viewBot.Controls.Add(CreateSectionHeader("IMPOSTAZIONI BOT", new Point(2, 331)));
+        // D. Card Stato Live + Calibra / Reset (velocità e motore 100% automatici!)
+        _viewBot.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 371)));
 
         var botCard = new ModCardPanel
         {
-            Location = new Point(0, 348),
-            Size = new Size(304, 108)
+            Location = new Point(0, 388),
+            Size = new Size(304, 68)
         };
-
-        var lblEngine = new Label
-        {
-            Text = "MOTORE",
-            Font = new Font("Consolas", 7.25f, FontStyle.Bold),
-            ForeColor = ModTheme.TextMuted,
-            BackColor = ModTheme.Surface,
-            Location = new Point(12, 7),
-            Size = new Size(80, 13)
-        };
-        botCard.Controls.Add(lblEngine);
-
-        _ddEngineMode = new DarkDropdown(new[] { "In-Engine", "Cursore" }, "In-Engine")
-        {
-            Location = new Point(10, 21),
-            Size = new Size(138, 28)
-        };
-        botCard.Controls.Add(_ddEngineMode);
-
-        var lblSpeed = new Label
-        {
-            Text = "VELOCITÀ",
-            Font = new Font("Consolas", 7.25f, FontStyle.Bold),
-            ForeColor = ModTheme.TextMuted,
-            BackColor = ModTheme.Surface,
-            Location = new Point(158, 7),
-            Size = new Size(90, 13)
-        };
-        botCard.Controls.Add(lblSpeed);
-
-        _ddSpeed = new DarkDropdown(new[] { "0.50x", "0.75x", "1.0x", "1.25x", "1.50x", "2.0x", "3.0x", "Istantaneo" }, "1.0x")
-        {
-            Location = new Point(156, 21),
-            Size = new Size(138, 28)
-        };
-        botCard.Controls.Add(_ddSpeed);
 
         _lblStatusDot.Text = "●";
         _lblStatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         _lblStatusDot.ForeColor = ModTheme.TextMuted;
         _lblStatusDot.BackColor = ModTheme.Surface;
-        _lblStatusDot.Location = new Point(12, 54);
+        _lblStatusDot.Location = new Point(12, 10);
         _lblStatusDot.Size = new Size(14, 16);
         botCard.Controls.Add(_lblStatusDot);
 
         _lblCalibStatus.Text = "In attesa di un disegno...";
-        _lblCalibStatus.Font = new Font("Consolas", 8.25f, FontStyle.Bold);
+        _lblCalibStatus.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         _lblCalibStatus.ForeColor = ModTheme.Text;
         _lblCalibStatus.BackColor = ModTheme.Surface;
-        _lblCalibStatus.Location = new Point(28, 54);
+        _lblCalibStatus.Location = new Point(28, 10);
         _lblCalibStatus.Size = new Size(262, 16);
         botCard.Controls.Add(_lblCalibStatus);
 
         _btnAutoCalib = new ModButton("✦ CALIBRA", primary: false)
         {
-            Location = new Point(10, 73),
-            Size = new Size(138, 26)
+            Location = new Point(10, 32),
+            Size = new Size(138, 28)
         };
         _btnAutoCalib.Click += (_, _) => AutoCalibrateRequested?.Invoke();
         botCard.Controls.Add(_btnAutoCalib);
 
         _btnReset = new ModButton("↺ RESET", primary: false)
         {
-            Location = new Point(156, 73),
-            Size = new Size(138, 26)
+            Location = new Point(156, 32),
+            Size = new Size(138, 28)
         };
         _btnReset.Click += (_, _) => ResetCalibrationRequested?.Invoke();
         botCard.Controls.Add(_btnReset);
@@ -627,8 +626,6 @@ internal sealed class MainForm : Form, IModMenuView
     public void LoadSettings(AppSettings settings)
     {
         _currentSettings = settings;
-        _ddEngineMode.SelectedItem = settings.EngineMode;
-        _ddSpeed.SelectedItem      = settings.Speed;
         _btnKeyAuto.Text   = settings.HK_Auto.ToUpperInvariant();
         _btnKeyReset.Text  = settings.HK_Reset.ToUpperInvariant();
         _btnKeyStart.Text  = settings.HK_Start.ToUpperInvariant();
@@ -668,6 +665,22 @@ internal sealed class MainForm : Form, IModMenuView
     public void SetHighlightStyle(int style)
     {
         _ddHighlightStyle.SelectedItem = style switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
+    }
+
+    public void SetSeasonalOverride(int seasonalCode)
+    {
+        _ddSeasonal.SelectedItem = seasonalCode switch
+        {
+            0 => "Nessuno",
+            1 => "Halloween",
+            2 => "Natale",
+            3 => "S. Valentino",
+            4 => "S. Patrizio",
+            5 => "Diwali",
+            6 => "Pasqua",
+            7 => "Founders",
+            _ => "Auto"
+        };
     }
 
     public void SetTelemetry(string grid, string colors, string pixel)

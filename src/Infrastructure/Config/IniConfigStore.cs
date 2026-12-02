@@ -18,12 +18,7 @@ internal sealed class IniConfigStore : IConfigStore
 
     public AppSettings Load()
     {
-        var settings = new AppSettings
-        {
-            EngineMode = AppSettings.NormalizeEngineMode(ReadIni("Settings", "EngineMode", "In-Engine")),
-            Speed      = AppSettings.NormalizeSpeed(ReadIni("Settings", "Speed", "1.0x"))
-        };
-
+        var settings = new AppSettings();
         string hkLayoutVersion = ReadIni("Hotkeys", "LayoutVersion", "1");
         if (hkLayoutVersion != "3")
         {
@@ -44,15 +39,8 @@ internal sealed class IniConfigStore : IConfigStore
         return settings;
     }
 
-    public void SaveSpeed(AppSettings settings)
-    {
-        WriteIni("Settings", "EngineMode", AppSettings.NormalizeEngineMode(settings.EngineMode));
-        WriteIni("Settings", "Speed",      AppSettings.NormalizeSpeed(settings.Speed));
-    }
-
     public void SaveAll(AppSettings settings)
     {
-        SaveSpeed(settings);
         WriteIni("Hotkeys", "LayoutVersion", "3");
         WriteIni("Hotkeys", "AutoCalib",     settings.HK_Auto.Trim().ToUpperInvariant());
         WriteIni("Hotkeys", "Reset",         settings.HK_Reset.Trim().ToUpperInvariant());
@@ -77,9 +65,6 @@ internal sealed class IniConfigStore : IConfigStore
         {
             Win32Native.WritePrivateProfileString(section, key, value, _iniPath);
         }
-        catch
-        {
-            // Ignora errori di scrittura su percorsi read-only
-        }
+        catch { }
     }
 }

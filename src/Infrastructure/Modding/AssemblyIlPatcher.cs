@@ -20,6 +20,7 @@ internal sealed class AssemblyIlPatcher
     private const string FieldHookV41       = "PB_HookV41";
     private const string FieldHookV42         = "PB_HookV42";
     private const string FieldHookV43         = "PB_HookV43";
+    private const string FieldHookV44         = "PB_HookV44";
     private const string FieldEngineMode      = "PB_EngineMode";
     private const string FieldEngineBudget    = "PB_EngineBudget";
     private const string FieldBrushRadius     = "PB_BrushRadius";
@@ -31,6 +32,7 @@ internal sealed class AssemblyIlPatcher
     private const string MethodApplyBrush     = "PB_ApplyBrush";
     private const string MethodFocusMissing   = "PB_FocusMissingPixel";
     private const string MethodGetHighColor   = "PB_GetHighlightColor";
+    private const string MethodReadSeasonal   = "PB_ReadSeasonalOverride";
 
     private const string FlagFileNoErrors       = GameStateIpcBridge.FlagFileNoErrors;
     private const string FlagFileHighlighter    = GameStateIpcBridge.FlagFileHighlighter;
@@ -40,6 +42,7 @@ internal sealed class AssemblyIlPatcher
     private const string BrushCfgFileName       = GameStateIpcBridge.BrushCfgFileName;
     private const string FocusReqFileName       = GameStateIpcBridge.FocusReqFileName;
     private const string HighlightStyleFileName = GameStateIpcBridge.HighlightStyleFileName;
+    private const string SeasonalCfgFileName    = GameStateIpcBridge.SeasonalCfgFileName;
 
     private readonly SteamGameLocator _locator;
 
@@ -116,12 +119,14 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHookV41) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV42) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV43) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV44) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
                    clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
                    clickTest.Methods.Any(m => m.Name == MethodApplyBrush) &&
                    clickTest.Methods.Any(m => m.Name == MethodFocusMissing) &&
-                   clickTest.Methods.Any(m => m.Name == MethodGetHighColor);
+                   clickTest.Methods.Any(m => m.Name == MethodGetHighColor) &&
+                   clickTest.Methods.Any(m => m.Name == MethodReadSeasonal);
         }
         catch
         {
@@ -2305,6 +2310,61 @@ internal sealed class AssemblyIlPatcher
             ReplaceHardcodedGreyWithHighlightCall(mUpdateGrayscale, mHighCol);
             ReplaceHardcodedGreyWithHighlightCall(mSetSingleCell, mHighCol);
 
+            // ── G. INSTALLA / AGGIORNA HOOK V4.4 (EVENTI STAGIONALI & ANTI-NEVE) ───
+            FieldDefinition? fldHookV44 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV44);
+            if (fldHookV44 == null)
+            {
+                fldHookV44 = new FieldDefinition(FieldHookV44, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV44);
+            }
+
+            MethodDefinition? existingReadSeas = clickTest.Methods.FirstOrDefault(m => m.Name == MethodReadSeasonal);
+            bool alreadyHadSeasonal = existingReadSeas != null;
+            MethodDefinition mReadSeas = existingReadSeas ?? new MethodDefinition(MethodReadSeasonal, MethodAttributes.Public | MethodAttributes.Static, mod.TypeSystem.Int32);
+            if (!alreadyHadSeasonal)
+                clickTest.Methods.Add(mReadSeas);
+
+            mReadSeas.Body.Instructions.Clear();
+            mReadSeas.Body.Variables.Clear();
+            mReadSeas.Body.ExceptionHandlers.Clear();
+            mReadSeas.Body.InitLocals = true;
+            var vSeasVal = new VariableDefinition(mod.TypeSystem.Int32);
+            mReadSeas.Body.Variables.Add(vSeasVal);
+
+            string seasonalCfgFull = Path.Combine(managedDir, SeasonalCfgFileName);
+            ILProcessor ilS = mReadSeas.Body.GetILProcessor();
+            Instruction seasAutoRet = ilS.Create(OpCodes.Ldc_I4_M1);
+
+            ilS.Emit(OpCodes.Ldstr, seasonalCfgFull);
+            ilS.Emit(OpCodes.Call, fileExistsRef);
+            ilS.Emit(OpCodes.Brfalse, seasAutoRet);
+
+            ilS.Emit(OpCodes.Ldstr, seasonalCfgFull);
+            ilS.Emit(OpCodes.Call, fileReadAllRef);
+            ilS.Emit(OpCodes.Ldloca_S, vSeasVal);
+            ilS.Emit(OpCodes.Call, intTryParseRef);
+            ilS.Emit(OpCodes.Brfalse, seasAutoRet);
+
+            ilS.Emit(OpCodes.Ldloc_0);
+            ilS.Emit(OpCodes.Ldc_I4_0);
+            ilS.Emit(OpCodes.Blt, seasAutoRet);
+
+            ilS.Emit(OpCodes.Ldloc_0);
+            ilS.Emit(OpCodes.Ldc_I4_7);
+            ilS.Emit(OpCodes.Bgt, seasAutoRet);
+
+            ilS.Emit(OpCodes.Ldloc_0);
+            ilS.Emit(OpCodes.Ret);
+
+            ilS.Append(seasAutoRet);
+            ilS.Emit(OpCodes.Ret);
+
+            if (!alreadyHadSeasonal)
+            {
+                PatchSeasonalStartMethod(mod.GetType("EventTriggerSystem"), mReadSeas);
+                PatchSeasonalStartMethod(mod.GetType("UIWalkOn"), mReadSeas);
+            }
+
             asm.Write(tempPath);
         }
 
@@ -2335,6 +2395,54 @@ internal sealed class AssemblyIlPatcher
                 ins[idx + 3].Operand = null;
             }
         }
+    }
+
+    private static void PatchSeasonalStartMethod(TypeDefinition? targetType, MethodDefinition mReadSeas)
+    {
+        if (targetType == null)
+            return;
+
+        MethodDefinition? startMethod = targetType.Methods.FirstOrDefault(m => m.Name == "Start");
+        FieldDefinition? fSeasEv = targetType.Fields.FirstOrDefault(f => f.Name == "seasonalEvent");
+        if (startMethod == null || fSeasEv == null)
+            return;
+
+        ConvertShortBranchesToFull(startMethod.Body);
+
+        // Trova il punto esatto subito dopo "loc.0 = CrossLevelStorageHolder.inst; loc.1 = false;" (primo ldloc.0)
+        // e il punto di controllo finale "if (!loc.1) Destroy(gameObject)" (primo ldloc.1)
+        Instruction? afterInit = startMethod.Body.Instructions.FirstOrDefault(i => i.OpCode == OpCodes.Ldloc_0);
+        Instruction? checkFlag = startMethod.Body.Instructions.FirstOrDefault(i => i.OpCode == OpCodes.Ldloc_1);
+        if (afterInit == null || checkFlag == null)
+            return;
+
+        var vOv = new VariableDefinition(startMethod.Module.TypeSystem.Int32);
+        startMethod.Body.Variables.Add(vOv);
+
+        ILProcessor il = startMethod.Body.GetILProcessor();
+        // int ov = ClickTest.PB_ReadSeasonalOverride();
+        // if (ov >= 0) {
+        //   loc.1 = (ov != 0) && ((int)this.seasonalEvent == ov);
+        //   goto checkFlag;
+        // }
+        Instruction[] patch =
+        {
+            il.Create(OpCodes.Call, mReadSeas),
+            il.Create(OpCodes.Stloc_S, vOv),
+            il.Create(OpCodes.Ldloc_S, vOv),
+            il.Create(OpCodes.Ldc_I4_0),
+            il.Create(OpCodes.Blt, afterInit),
+            il.Create(OpCodes.Ldloc_S, vOv),
+            il.Create(OpCodes.Brfalse, checkFlag),
+            il.Create(OpCodes.Ldarg_0),
+            il.Create(OpCodes.Ldfld, fSeasEv),
+            il.Create(OpCodes.Ldloc_S, vOv),
+            il.Create(OpCodes.Ceq),
+            il.Create(OpCodes.Stloc_1),
+            il.Create(OpCodes.Br, checkFlag)
+        };
+        foreach (Instruction ins in patch)
+            il.InsertBefore(afterInit, ins);
     }
 
     private static void ConvertShortBranchesToFull(MethodBody body)

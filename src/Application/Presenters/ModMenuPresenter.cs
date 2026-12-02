@@ -9,7 +9,7 @@ using PixelBot.Infrastructure.Platform;
 namespace PixelBot.Application.Presenters;
 
 /// <summary>
-/// Presenter MVP principale: coordina View, BotEngine, GameModService, Config, Audio, Hotkey e Single-Instance.
+/// Presenter MVP principale: coordina View, BotEngine In-Engine, GameModService, Config, Audio, Hotkey e Single-Instance.
 /// </summary>
 internal sealed class ModMenuPresenter : IDisposable
 {
@@ -76,6 +76,7 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.ToggleHighlighterRequested   += OnToggleHighlighter;
         _view.BrushRadiusChanged           += OnBrushRadiusChanged;
         _view.HighlightStyleChanged        += OnHighlightStyleChanged;
+        _view.SeasonalOverrideChanged      += OnSeasonalOverrideChanged;
         _view.FocusMissingPixelRequested   += OnFocusMissingPixel;
         _view.CompleteActiveColorRequested += OnCompleteActiveColor;
         _view.AutoCalibrateRequested       += () => RunAutoCalibrate(hideWindow: true);
@@ -94,6 +95,7 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.SetModStates(_modStates);
         _view.SetBrushRadius(_modService.GetBrushRadius());
         _view.SetHighlightStyle(_modService.GetHighlightStyle());
+        _view.SetSeasonalOverride(_modService.GetSeasonalOverride());
         UpdateFooterText();
         RefreshLiveTelemetry(requestFresh: false);
 
@@ -106,10 +108,7 @@ internal sealed class ModMenuPresenter : IDisposable
         _liveSyncTimer.Start();
     }
 
-    private void OnViewShown()
-    {
-        _keyboardHook.Install();
-    }
+    private void OnViewShown() => _keyboardHook.Install();
 
     private void OnViewClosing()
     {
@@ -210,6 +209,17 @@ internal sealed class ModMenuPresenter : IDisposable
         ApplyInGameMods();
     }
 
+    private void ApplyInGameMods()
+    {
+        _view.SetModStates(_modStates);
+        if (_modService.SetModStates(_modStates, out string msg))
+            _sound.PlayClick();
+        else
+            _sound.PlayStop();
+
+        _view.SetFooterText(msg);
+    }
+
     private void OnBrushRadiusChanged(int radius)
     {
         if (_modService.SetBrushRadius(radius, out string msg))
@@ -230,9 +240,9 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.SetFooterText(msg);
     }
 
-    private void OnFocusMissingPixel()
+    private void OnSeasonalOverrideChanged(int seasonalCode)
     {
-        if (_modService.FocusMissingPixel(out string msg))
+        if (_modService.SetSeasonalOverride(seasonalCode, out string msg))
             _sound.PlayClick();
         else
             _sound.PlayStop();
@@ -240,10 +250,9 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.SetFooterText(msg);
     }
 
-    private void ApplyInGameMods()
+    private void OnFocusMissingPixel()
     {
-        _view.SetModStates(_modStates);
-        if (_modService.SetModStates(_modStates, out string msg))
+        if (_modService.FocusMissingPixel(out string msg))
             _sound.PlayClick();
         else
             _sound.PlayStop();
@@ -269,8 +278,6 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private void OnSaveHotkeys()
     {
-        _settings.EngineMode = AppSettings.NormalizeEngineMode(_view.SelectedEngineMode);
-        _settings.Speed      = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
         _settings = _view.ReadHotkeysFromView(_settings);
         _configStore.SaveAll(_settings);
         _keyboardHook.UpdateBindings(_settings);
@@ -295,8 +302,6 @@ internal sealed class ModMenuPresenter : IDisposable
         if (_bot.IsRunning)
             return false;
 
-        _settings.Speed = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
-
         IntPtr gameHwnd = _input.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
@@ -307,7 +312,6 @@ internal sealed class ModMenuPresenter : IDisposable
         }
 
         _lastGameHwnd = gameHwnd;
-        // Trasferisci il focus al gioco PRIMA di nascondere PixelBot (evita blocco AllowSetForegroundWindow)
         _input.ActivateWindow(gameHwnd);
         if (hideWindow && _view.IsWindowVisible)
             _view.HideAppWindow();
@@ -341,7 +345,7 @@ internal sealed class ModMenuPresenter : IDisposable
 
         _lastGameHwnd = gameHwnd;
         _view.SetRunningState(true);
-        _bot.StartInEngine("Istantaneo", activeColorOnly: true);
+        _bot.Start(activeColorOnly: true);
     }
 
     private void OnToggleStartStop()
@@ -360,10 +364,6 @@ internal sealed class ModMenuPresenter : IDisposable
             return;
         }
 
-        _settings.EngineMode = AppSettings.NormalizeEngineMode(_view.SelectedEngineMode);
-        _settings.Speed      = AppSettings.NormalizeSpeed(_view.SelectedSpeed);
-        _configStore.SaveSpeed(_settings);
-
         IntPtr gameHwnd = _input.FindGameWindow();
         if (gameHwnd == IntPtr.Zero)
         {
@@ -374,22 +374,8 @@ internal sealed class ModMenuPresenter : IDisposable
         }
 
         _lastGameHwnd = gameHwnd;
-
-        if (_settings.EngineMode == "In-Engine")
-        {
-            // Motore In-Engine: mouse completamente libero, resta visibile il progresso live!
-            _view.SetRunningState(true);
-            _bot.StartInEngine(_settings.Speed, activeColorOnly: false);
-            return;
-        }
-
-        // Modalità Cursore (Sniper): trasferisci il focus a Coloring Pixels PRIMA di nascondere PixelBot
-        _input.ActivateWindow(gameHwnd);
-        if (_view.IsWindowVisible)
-            _view.HideAppWindow();
-
         _view.SetRunningState(true);
-        _bot.StartTargeted(_lastGameHwnd, _settings.Speed);
+        _bot.Start(activeColorOnly: false);
     }
 
     private void OnBotProgressChanged(int currentColor, int totalColors, string statusText)

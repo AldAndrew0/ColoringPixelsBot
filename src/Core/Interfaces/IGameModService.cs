@@ -19,5 +19,7 @@ internal interface IGameModService
     bool SetBrushRadius(int radius, out string statusMessage);
     int GetHighlightStyle();
     bool SetHighlightStyle(int style, out string statusMessage);
+    int GetSeasonalOverride();
+    bool SetSeasonalOverride(int seasonalCode, out string statusMessage);
     bool FocusMissingPixel(out string statusMessage);
 }

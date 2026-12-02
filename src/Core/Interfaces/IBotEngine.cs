@@ -8,7 +8,6 @@ internal interface IBotEngine
     event Action<int, int, string>? ProgressChanged;
     event Action<string, bool>? Finished;
 
-    void StartTargeted(IntPtr gameHwnd, string speedPreset);
-    void StartInEngine(string speedPreset, bool activeColorOnly);
+    void Start(bool activeColorOnly);
     void Stop();
 }

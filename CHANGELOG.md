@@ -8,6 +8,14 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.4] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.4.md)
+
+### Added, Changed & Removed
+- **Solo Motore In-Engine con Velocità Adattiva Veloce**: rimossi la vecchia modalità `Cursore`, i menu a tendina `Motore` e `Velocità` e tutto il codice legacy di movimento cursore (`SendInput`); la velocità si adatta automaticamente (`65 → 2200 px/frame`) alla dimensione del livello.
+- **Selettore Eventi Stagionali & Anti-Neve (`Hook v4.4` in `AssemblyIlPatcher.cs`, `EventTriggerSystem::Start`, `UIWalkOn::Start`)**: nuova voce **`Evento`** nel Mod Menu per disattivare neve/particelle (`Nessuno`) o attivare qualsiasi tema stagionale del gioco (`Halloween`, `Natale`, `S. Valentino`, `S. Patrizio`, `Diwali`, `Pasqua`, `Founders`).
+
+---
+
 ## [26.5.3] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.3.md)
 
 ### Added & Changed

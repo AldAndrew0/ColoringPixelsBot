@@ -1,6 +1,6 @@
 [Setup]
 AppName=PixelBot
-AppVersion=26.5.3
+AppVersion=26.5.4
 AppPublisher=Andrea Alduino
 AppSupportURL=https://github.com/AldAndrew0/PixelBot
 
@@ -10,7 +10,7 @@ DefaultGroupName=PixelBot
 
 ; Output
 OutputDir=.
-OutputBaseFilename=PixelBot_Installer_v26.5.3
+OutputBaseFilename=PixelBot_Installer_v26.5.4
 SetupIconFile=..\assets\PixelBot.ico
 
 ; Compressione
