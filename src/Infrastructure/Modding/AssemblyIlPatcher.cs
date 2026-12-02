@@ -18,13 +18,16 @@ internal sealed class AssemblyIlPatcher
     private const string FieldHookV31       = "PB_HookV31";
     private const string FieldHookV40       = "PB_HookV40";
     private const string FieldHookV41       = "PB_HookV41";
+    private const string FieldHookV42       = "PB_HookV42";
     private const string FieldEngineMode    = "PB_EngineMode";
     private const string FieldEngineBudget  = "PB_EngineBudget";
     private const string FieldBrushRadius   = "PB_BrushRadius";
+    private const string FieldFocusIdx      = "PB_FocusIdx";
     private const string MethodSyncFlags    = "PB_SyncFlags";
     private const string MethodExportState  = "PB_ExportFullState";
     private const string MethodInEngineStep = "PB_InEngineStep";
     private const string MethodApplyBrush   = "PB_ApplyBrush";
+    private const string MethodFocusMissing = "PB_FocusMissingPixel";
 
     private const string FlagFileNoErrors    = GameStateIpcBridge.FlagFileNoErrors;
     private const string FlagFileHighlighter = GameStateIpcBridge.FlagFileHighlighter;
@@ -32,6 +35,7 @@ internal sealed class AssemblyIlPatcher
     private const string StateFileName       = GameStateIpcBridge.StateFileName;
     private const string EngineCmdFileName   = GameStateIpcBridge.EngineCmdFileName;
     private const string BrushCfgFileName    = GameStateIpcBridge.BrushCfgFileName;
+    private const string FocusReqFileName    = GameStateIpcBridge.FocusReqFileName;
 
     private readonly SteamGameLocator _locator;
 
@@ -106,10 +110,12 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHookV31) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV40) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV41) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV42) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
                    clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
-                   clickTest.Methods.Any(m => m.Name == MethodApplyBrush);
+                   clickTest.Methods.Any(m => m.Name == MethodApplyBrush) &&
+                   clickTest.Methods.Any(m => m.Name == MethodFocusMissing);
         }
         catch
         {
@@ -1114,6 +1120,13 @@ internal sealed class AssemblyIlPatcher
                 clickTest.Fields.Add(fldHookV41);
             }
 
+            FieldDefinition? fldHookV42 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV42);
+            if (fldHookV42 == null)
+            {
+                fldHookV42 = new FieldDefinition(FieldHookV42, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV42);
+            }
+
             FieldDefinition? fldEngMode = clickTest.Fields.FirstOrDefault(f => f.Name == FieldEngineMode);
             if (fldEngMode == null)
             {
@@ -1134,6 +1147,19 @@ internal sealed class AssemblyIlPatcher
                 fldBrushRadius = new FieldDefinition(FieldBrushRadius, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Int32);
                 clickTest.Fields.Add(fldBrushRadius);
             }
+
+            FieldDefinition? fldFocusIdx = clickTest.Fields.FirstOrDefault(f => f.Name == FieldFocusIdx);
+            if (fldFocusIdx == null)
+            {
+                fldFocusIdx = new FieldDefinition(FieldFocusIdx, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Int32);
+                clickTest.Fields.Add(fldFocusIdx);
+            }
+
+            // Crea subito il metodo PB_FocusMissingPixel così PB_InEngineStep può chiamarlo
+            MethodDefinition? existingFocus = clickTest.Methods.FirstOrDefault(m => m.Name == MethodFocusMissing);
+            MethodDefinition mFocus = existingFocus ?? new MethodDefinition(MethodFocusMissing, MethodAttributes.Public, mod.TypeSystem.Void);
+            if (existingFocus == null)
+                clickTest.Methods.Add(mFocus);
 
             MethodReference fileReadAllRef = mod.ImportReference(fileType.Methods.First(m => m.Name == "ReadAllText" && m.Parameters.Count == 1));
             TypeDefinition int32Type = mscor.MainModule.GetType("System.Int32");
@@ -1189,6 +1215,7 @@ internal sealed class AssemblyIlPatcher
 
             string engineCmdFull = Path.Combine(managedDir, EngineCmdFileName);
             string brushCfgFull  = Path.Combine(managedDir, BrushCfgFileName);
+            string focusReqFull  = Path.Combine(managedDir, FocusReqFileName);
             ILProcessor ilE = mEng.Body.GetILProcessor();
 
             Instruction lblBrushCheck   = ilE.Create(OpCodes.Ldstr, brushCfgFull);
@@ -1214,11 +1241,20 @@ internal sealed class AssemblyIlPatcher
             Instruction lblSkipDelCmd   = ilE.Create(OpCodes.Ldarg_0);
             Instruction lblEngRet       = ilE.Create(OpCodes.Ret);
 
-            // 1. Sincronizza pb_engine.cmd e pb_brush.cfg ogni 8 frame: if ((PB_Tick & 7) == 0)
+            // 1. Sincronizza pb_focus.req, pb_brush.cfg e pb_engine.cmd ogni 8 frame: if ((PB_Tick & 7) == 0)
             ilE.Emit(OpCodes.Ldsfld, fldTick);
             ilE.Emit(OpCodes.Ldc_I4_7);
             ilE.Emit(OpCodes.And);
             ilE.Emit(OpCodes.Brtrue, lblAfterCmdSync);
+
+            // 1.0 Controlla richiesta Trova Pixel Mancante (pb_focus.req)
+            ilE.Emit(OpCodes.Ldstr, focusReqFull);
+            ilE.Emit(OpCodes.Call, fileExistsRef);
+            ilE.Emit(OpCodes.Brfalse, lblBrushCheck);
+            ilE.Emit(OpCodes.Ldstr, focusReqFull);
+            ilE.Emit(OpCodes.Call, fileDeleteRef);
+            ilE.Emit(OpCodes.Ldarg_0);
+            ilE.Emit(OpCodes.Call, mFocus);
 
             // 1a. Legge pb_brush.cfg -> PB_BrushRadius (0..2)
             ilE.Append(lblBrushCheck);
@@ -1828,6 +1864,288 @@ internal sealed class AssemblyIlPatcher
                 ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Call, refVec3IntGetY));
                 ilCast.InsertBefore(anchor, ilCast.Create(OpCodes.Call, mBrush));
             }
+
+            // ── E. INSTALLA / AGGIORNA HOOK V4.2 (TROVA PIXEL MANCANTE - AUTO FOCUS CAMERA) ─
+            MethodReference transSetPos = mod.ImportReference(transType.Methods.First(m => m.Name == "set_position" && m.Parameters.Count == 1));
+            MethodReference camGetOrtho = mod.ImportReference(camType.Methods.First(m => m.Name == "get_orthographicSize" && m.Parameters.Count == 0));
+            MethodReference camSetOrtho = mod.ImportReference(camType.Methods.First(m => m.Name == "set_orthographicSize" && m.Parameters.Count == 1));
+            FieldReference vec3Z = mod.ImportReference(vec3Type.Fields.First(f => f.Name == "z"));
+
+            mFocus.Body.Instructions.Clear();
+            mFocus.Body.Variables.Clear();
+            mFocus.Body.ExceptionHandlers.Clear();
+            mFocus.Body.InitLocals = true;
+
+            var fTarget = new VariableDefinition(mod.TypeSystem.Int32); // 0
+            var fTotal  = new VariableDefinition(mod.TypeSystem.Int32); // 1
+            var fJ      = new VariableDefinition(mod.TypeSystem.Int32); // 2
+            var fI      = new VariableDefinition(mod.TypeSystem.Int32); // 3
+            var fMv     = new VariableDefinition(mod.TypeSystem.Int32); // 4
+            var fPick   = new VariableDefinition(mod.TypeSystem.Int32); // 5
+            var fSeen   = new VariableDefinition(mod.TypeSystem.Int32); // 6
+            var fCam    = new VariableDefinition(typeCam);              // 7
+            var fP0     = new VariableDefinition(typeVec3);             // 8
+            var fP1     = new VariableDefinition(typeVec3);             // 9
+            var fCamPos = new VariableDefinition(typeVec3);             // 10
+            mFocus.Body.Variables.Add(fTarget);
+            mFocus.Body.Variables.Add(fTotal);
+            mFocus.Body.Variables.Add(fJ);
+            mFocus.Body.Variables.Add(fI);
+            mFocus.Body.Variables.Add(fMv);
+            mFocus.Body.Variables.Add(fPick);
+            mFocus.Body.Variables.Add(fSeen);
+            mFocus.Body.Variables.Add(fCam);
+            mFocus.Body.Variables.Add(fP0);
+            mFocus.Body.Variables.Add(fP1);
+            mFocus.Body.Variables.Add(fCamPos);
+
+            ILProcessor ilF = mFocus.Body.GetILProcessor();
+
+            Instruction fPass1Start = ilF.Create(OpCodes.Ldc_I4_0);
+            Instruction f1JBody     = ilF.Create(OpCodes.Ldc_I4_0);
+            Instruction f1IBody     = ilF.Create(OpCodes.Ldarg_0);
+            Instruction f1MatchOk   = ilF.Create(OpCodes.Ldloc_1);
+            Instruction f1IInc      = ilF.Create(OpCodes.Ldloc_3);
+            Instruction f1ICheck    = ilF.Create(OpCodes.Ldloc_3);
+            Instruction f1JCheck    = ilF.Create(OpCodes.Ldloc_2);
+            Instruction fHasTotal   = ilF.Create(OpCodes.Ldsfld, fldFocusIdx);
+            Instruction f2JBody     = ilF.Create(OpCodes.Ldc_I4_0);
+            Instruction f2IBody     = ilF.Create(OpCodes.Ldarg_0);
+            Instruction f2MatchOk   = ilF.Create(OpCodes.Ldloc_S, fSeen);
+            Instruction f2IInc      = ilF.Create(OpCodes.Ldloc_3);
+            Instruction f2ICheck    = ilF.Create(OpCodes.Ldloc_3);
+            Instruction f2JCheck    = ilF.Create(OpCodes.Ldloc_2);
+            Instruction fFocusCell  = ilF.Create(OpCodes.Ldarg_0);
+            Instruction fSkipZoom   = ilF.Create(OpCodes.Ldarg_0);
+            Instruction fRet        = ilF.Create(OpCodes.Ret);
+
+            // Guardie
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fGameOver);        ilF.Emit(OpCodes.Brtrue, fRet);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fInitialised);     ilF.Emit(OpCodes.Brfalse, fRet);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fTilemap);         ilF.Emit(OpCodes.Ldnull); ilF.Emit(OpCodes.Call, objOpEq); ilF.Emit(OpCodes.Brtrue, fRet);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fMainGridValues);  ilF.Emit(OpCodes.Brfalse, fRet);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fSavedGridValues); ilF.Emit(OpCodes.Brfalse, fRet);
+
+            ilF.Emit(OpCodes.Call, camGetMain);
+            ilF.Emit(OpCodes.Stloc_S, fCam);
+            ilF.Emit(OpCodes.Ldloc_S, fCam);
+            ilF.Emit(OpCodes.Ldnull);
+            ilF.Emit(OpCodes.Call, objOpEq);
+            ilF.Emit(OpCodes.Brtrue, fRet);
+
+            // fTarget = this.selectedColourID
+            ilF.Emit(OpCodes.Ldarg_0);
+            ilF.Emit(OpCodes.Ldfld, fSelectedColourID);
+            ilF.Emit(OpCodes.Stloc_0);
+
+            // Pass 1: conta celle mancanti
+            ilF.Append(fPass1Start);
+            ilF.Emit(OpCodes.Stloc_1); // fTotal = 0
+
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fYMax); ilF.Emit(OpCodes.Ldc_I4_1); ilF.Emit(OpCodes.Sub);
+            ilF.Emit(OpCodes.Stloc_2); // fJ = yMax - 1
+            ilF.Emit(OpCodes.Br, f1JCheck);
+
+            ilF.Append(f1JBody);
+            ilF.Emit(OpCodes.Stloc_3); // fI = 0
+            ilF.Emit(OpCodes.Br, f1ICheck);
+
+            ilF.Append(f1IBody);
+            ilF.Emit(OpCodes.Ldfld, fMainGridValues);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Call, refInt2DGet);
+            ilF.Emit(OpCodes.Stloc_S, fMv);
+
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Ble, f1IInc);
+
+            ilF.Emit(OpCodes.Ldarg_0);
+            ilF.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Call, refInt2DGet);
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Beq, f1IInc);
+
+            ilF.Emit(OpCodes.Ldloc_0);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Ble, f1MatchOk);
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Ldloc_0);
+            ilF.Emit(OpCodes.Bne_Un, f1IInc);
+
+            ilF.Append(f1MatchOk);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Stloc_1);
+
+            ilF.Append(f1IInc);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Stloc_3);
+
+            ilF.Append(f1ICheck);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fXMax);
+            ilF.Emit(OpCodes.Blt, f1IBody);
+
+            ilF.Emit(OpCodes.Ldloc_2); ilF.Emit(OpCodes.Ldc_I4_1); ilF.Emit(OpCodes.Sub);
+            ilF.Emit(OpCodes.Stloc_2);
+
+            ilF.Append(f1JCheck);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Bge, f1JBody);
+
+            // Se fTotal == 0 e fTarget > 0, riprova cercando qualsiasi colore (fTarget = 0)
+            ilF.Emit(OpCodes.Ldloc_1);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Bgt, fHasTotal);
+
+            ilF.Emit(OpCodes.Ldloc_0);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Ble, fRet);
+
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Stloc_0);
+            ilF.Emit(OpCodes.Br, fPass1Start);
+
+            // Calcola fPick = PB_FocusIdx % fTotal; PB_FocusIdx = (PB_FocusIdx + 1) & 0x7FFFFFFF;
+            ilF.Append(fHasTotal);
+            ilF.Emit(OpCodes.Ldloc_1);
+            ilF.Emit(OpCodes.Rem);
+            ilF.Emit(OpCodes.Stloc_S, fPick);
+
+            ilF.Emit(OpCodes.Ldsfld, fldFocusIdx);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Ldc_I4, 0x7FFFFFFF);
+            ilF.Emit(OpCodes.And);
+            ilF.Emit(OpCodes.Stsfld, fldFocusIdx);
+
+            // Pass 2: trova il pixel fPick-esimo
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Stloc_S, fSeen);
+
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fYMax); ilF.Emit(OpCodes.Ldc_I4_1); ilF.Emit(OpCodes.Sub);
+            ilF.Emit(OpCodes.Stloc_2);
+            ilF.Emit(OpCodes.Br, f2JCheck);
+
+            ilF.Append(f2JBody);
+            ilF.Emit(OpCodes.Stloc_3);
+            ilF.Emit(OpCodes.Br, f2ICheck);
+
+            ilF.Append(f2IBody);
+            ilF.Emit(OpCodes.Ldfld, fMainGridValues);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Call, refInt2DGet);
+            ilF.Emit(OpCodes.Stloc_S, fMv);
+
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Ble, f2IInc);
+
+            ilF.Emit(OpCodes.Ldarg_0);
+            ilF.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Call, refInt2DGet);
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Beq, f2IInc);
+
+            ilF.Emit(OpCodes.Ldloc_0);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Ble, f2MatchOk);
+            ilF.Emit(OpCodes.Ldloc_S, fMv);
+            ilF.Emit(OpCodes.Ldloc_0);
+            ilF.Emit(OpCodes.Bne_Un, f2IInc);
+
+            ilF.Append(f2MatchOk);
+            ilF.Emit(OpCodes.Ldloc_S, fPick);
+            ilF.Emit(OpCodes.Beq, fFocusCell);
+
+            ilF.Emit(OpCodes.Ldloc_S, fSeen);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Stloc_S, fSeen);
+
+            ilF.Append(f2IInc);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Stloc_3);
+
+            ilF.Append(f2ICheck);
+            ilF.Emit(OpCodes.Ldarg_0); ilF.Emit(OpCodes.Ldfld, fXMax);
+            ilF.Emit(OpCodes.Blt, f2IBody);
+
+            ilF.Emit(OpCodes.Ldloc_2); ilF.Emit(OpCodes.Ldc_I4_1); ilF.Emit(OpCodes.Sub);
+            ilF.Emit(OpCodes.Stloc_2);
+
+            ilF.Append(f2JCheck);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Bge, f2JBody);
+            ilF.Emit(OpCodes.Br, fRet);
+
+            // Centra Camera.main sul centro esatto della cella (fI, fJ)
+            ilF.Append(fFocusCell);
+            ilF.Emit(OpCodes.Ldfld, fTilemap);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Newobj, vec3IntCtor3);
+            ilF.Emit(OpCodes.Callvirt, glCellToWorld);
+            ilF.Emit(OpCodes.Stloc_S, fP0);
+
+            ilF.Emit(OpCodes.Ldarg_0);
+            ilF.Emit(OpCodes.Ldfld, fTilemap);
+            ilF.Emit(OpCodes.Ldloc_3);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Ldloc_2);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Ldc_I4_0);
+            ilF.Emit(OpCodes.Newobj, vec3IntCtor3);
+            ilF.Emit(OpCodes.Callvirt, glCellToWorld);
+            ilF.Emit(OpCodes.Stloc_S, fP1);
+
+            ilF.Emit(OpCodes.Ldloc_S, fCam);
+            ilF.Emit(OpCodes.Callvirt, compGetTransform);
+            ilF.Emit(OpCodes.Callvirt, transGetPos);
+            ilF.Emit(OpCodes.Stloc_S, fCamPos);
+
+            ilF.Emit(OpCodes.Ldloc_S, fCam);
+            ilF.Emit(OpCodes.Callvirt, compGetTransform);
+            ilF.Emit(OpCodes.Ldloc_S, fP0); ilF.Emit(OpCodes.Ldfld, vec3X);
+            ilF.Emit(OpCodes.Ldloc_S, fP1); ilF.Emit(OpCodes.Ldfld, vec3X);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Ldc_R4, 0.5f);
+            ilF.Emit(OpCodes.Mul);
+            ilF.Emit(OpCodes.Ldloc_S, fP0); ilF.Emit(OpCodes.Ldfld, vec3Y);
+            ilF.Emit(OpCodes.Ldloc_S, fP1); ilF.Emit(OpCodes.Ldfld, vec3Y);
+            ilF.Emit(OpCodes.Add);
+            ilF.Emit(OpCodes.Ldc_R4, 0.5f);
+            ilF.Emit(OpCodes.Mul);
+            ilF.Emit(OpCodes.Ldloc_S, fCamPos); ilF.Emit(OpCodes.Ldfld, vec3Z);
+            ilF.Emit(OpCodes.Newobj, vec3Ctor3);
+            ilF.Emit(OpCodes.Callvirt, transSetPos);
+
+            // Se la camera è troppo lontana (orthographicSize > 6f), porta a 5f per vedere chiaramente il numero
+            ilF.Emit(OpCodes.Ldloc_S, fCam);
+            ilF.Emit(OpCodes.Callvirt, camGetOrtho);
+            ilF.Emit(OpCodes.Ldc_R4, 6f);
+            ilF.Emit(OpCodes.Ble, fSkipZoom);
+
+            ilF.Emit(OpCodes.Ldloc_S, fCam);
+            ilF.Emit(OpCodes.Ldc_R4, 5f);
+            ilF.Emit(OpCodes.Callvirt, camSetOrtho);
+
+            ilF.Append(fSkipZoom);
+            ilF.Emit(OpCodes.Ldc_I4_1);
+            ilF.Emit(OpCodes.Call, mState);
+
+            ilF.Append(fRet);
 
             asm.Write(tempPath);
         }

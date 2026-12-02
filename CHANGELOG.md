@@ -8,6 +8,13 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.2] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.2.md)
+
+### Added
+- **Trova Pixel Mancante — Auto-Focus Camera (`Hook v4.2` in `AssemblyIlPatcher.cs`, `GameStateIpcBridge.cs`, `GameModService.cs`, `MainForm.cs`)**: nuovo pulsante **`◎ Trova`** che centra istantaneamente `Camera.main` sul prossimo pixel non colorato (ciclando tra tutti i mancanti a ogni click e regolando lo zoom se troppo lontano).
+
+---
+
 ## [26.5.1] - 2026-12-01 — [Scheda Completa](docs/releases/v26.5.1.md)
 
 ### Added

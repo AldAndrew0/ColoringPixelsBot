@@ -34,14 +34,14 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
   * *Serie 26.2 (AutoCalibrazione & GDI)*: [`v26.2.0`](docs/releases/v26.2.0.md) • [`v26.2.1`](docs/releases/v26.2.1.md) • [`v26.2.2`](docs/releases/v26.2.2.md)
   * *Serie 26.3 (C# .NET Computer Vision)*: [`v26.3.0`](docs/releases/v26.3.0.md) • [`v26.3.1`](docs/releases/v26.3.1.md) • [`v26.3.2`](docs/releases/v26.3.2.md)
   * *Serie 26.4 (Mod Menu & Clean Architecture)*: [`v26.4.0`](docs/releases/v26.4.0.md) • [`v26.4.1`](docs/releases/v26.4.1.md) • [`v26.4.2`](docs/releases/v26.4.2.md) • [`v26.4.3`](docs/releases/v26.4.3.md) • [`v26.4.4`](docs/releases/v26.4.4.md) • [`v26.4.5`](docs/releases/v26.4.5.md) • [`v26.4.6`](docs/releases/v26.4.6.md)
-  * *Serie 26.5 (Motore In-Engine & Mod Avanzate)*: [`v26.5.0`](docs/releases/v26.5.0.md) • **[`v26.5.1 (Latest)`](docs/releases/v26.5.1.md)**
+  * *Serie 26.5 (Motore In-Engine & Mod Avanzate)*: [`v26.5.0`](docs/releases/v26.5.0.md) • [`v26.5.1`](docs/releases/v26.5.1.md) • **[`v26.5.2 (Latest)`](docs/releases/v26.5.2.md)**
 
 ---
 
 ## 🚀 Download e Installazione
 
 1. Vai nella sezione **[Releases](../../releases/latest)** su GitHub.
-2. Scarica **`PixelBot_Installer_v26.5.1.exe`**.
+2. Scarica **`PixelBot_Installer_v26.5.2.exe`**.
 3. Avvia l'installazione guidata (non richiede permessi di amministratore).
 
 ## ⌨️ Tasti Rapidi (Tutti Personalizzabili)

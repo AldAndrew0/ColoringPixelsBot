@@ -75,6 +75,7 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.ToggleNoErrorsRequested      += OnToggleNoErrors;
         _view.ToggleHighlighterRequested   += OnToggleHighlighter;
         _view.BrushRadiusChanged           += OnBrushRadiusChanged;
+        _view.FocusMissingPixelRequested   += OnFocusMissingPixel;
         _view.CompleteActiveColorRequested += OnCompleteActiveColor;
         _view.AutoCalibrateRequested       += () => RunAutoCalibrate(hideWindow: true);
         _view.ResetCalibrationRequested    += OnResetCalibration;
@@ -210,6 +211,16 @@ internal sealed class ModMenuPresenter : IDisposable
     private void OnBrushRadiusChanged(int radius)
     {
         if (_modService.SetBrushRadius(radius, out string msg))
+            _sound.PlayClick();
+        else
+            _sound.PlayStop();
+
+        _view.SetFooterText(msg);
+    }
+
+    private void OnFocusMissingPixel()
+    {
+        if (_modService.FocusMissingPixel(out string msg))
             _sound.PlayClick();
         else
             _sound.PlayStop();

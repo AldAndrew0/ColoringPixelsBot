@@ -19,6 +19,7 @@ internal interface IModMenuView
     event Action? ToggleNoErrorsRequested;
     event Action? ToggleHighlighterRequested;
     event Action<int>? BrushRadiusChanged;
+    event Action? FocusMissingPixelRequested;
     event Action? CompleteActiveColorRequested;
     event Action? AutoCalibrateRequested;
     event Action? ResetCalibrationRequested;

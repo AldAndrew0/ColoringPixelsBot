@@ -38,6 +38,7 @@ internal sealed class MainForm : Form, IModMenuView
     private DarkDropdown _ddBrushSize       = null!;
     private DarkDropdown _ddEngineMode      = null!;
     private DarkDropdown _ddSpeed           = null!;
+    private ModButton _btnFocusMissing      = null!;
     private ModButton _btnCompleteColor     = null!;
     private ModButton _btnAutoCalib         = null!;
     private ModButton _btnReset             = null!;
@@ -64,6 +65,7 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? ToggleNoErrorsRequested;
     public event Action? ToggleHighlighterRequested;
     public event Action<int>? BrushRadiusChanged;
+    public event Action? FocusMissingPixelRequested;
     public event Action? CompleteActiveColorRequested;
     public event Action? AutoCalibrateRequested;
     public event Action? ResetCalibrationRequested;
@@ -92,7 +94,7 @@ internal sealed class MainForm : Form, IModMenuView
         KeyPreview = true;
         Opacity = 0.94;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(276, 512);
+        ClientSize = new Size(276, 540);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
         Font = new Font("Segoe UI", 9f, FontStyle.Regular);
@@ -247,7 +249,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 3. Vista 1: Mod Menu
         _viewBot.Location = new Point(16, 83);
-        _viewBot.Size = new Size(244, 388);
+        _viewBot.Size = new Size(244, 416);
         _viewBot.BackColor = ModTheme.Base;
 
         var telemetryBar = new ModCardPanel
@@ -323,7 +325,7 @@ internal sealed class MainForm : Form, IModMenuView
         var botCard = new ModCardPanel
         {
             Location = new Point(0, 210),
-            Size = new Size(244, 130)
+            Size = new Size(244, 158)
         };
         botCard.Paint += (_, e) =>
         {
@@ -384,10 +386,19 @@ internal sealed class MainForm : Form, IModMenuView
         _lblCalibStatus.Size = new Size(206, 16);
         botCard.Controls.Add(_lblCalibStatus);
 
-        _btnCompleteColor = new ModButton("⚡ Colore", primary: false)
+        _btnFocusMissing = new ModButton("◎ Trova", primary: false)
         {
             Location = new Point(10, 99),
-            Size = new Size(76, 24),
+            Size = new Size(109, 24),
+            CornerRadius = 6f
+        };
+        _btnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
+        botCard.Controls.Add(_btnFocusMissing);
+
+        _btnCompleteColor = new ModButton("⚡ Colore", primary: false)
+        {
+            Location = new Point(125, 99),
+            Size = new Size(109, 24),
             CornerRadius = 6f
         };
         _btnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
@@ -395,8 +406,8 @@ internal sealed class MainForm : Form, IModMenuView
 
         _btnAutoCalib = new ModButton("✦ Calibra", primary: false)
         {
-            Location = new Point(91, 99),
-            Size = new Size(76, 24),
+            Location = new Point(10, 127),
+            Size = new Size(109, 24),
             CornerRadius = 6f
         };
         _btnAutoCalib.Click += (_, _) => AutoCalibrateRequested?.Invoke();
@@ -404,8 +415,8 @@ internal sealed class MainForm : Form, IModMenuView
 
         _btnReset = new ModButton("↺ Reset", primary: false)
         {
-            Location = new Point(172, 99),
-            Size = new Size(62, 24),
+            Location = new Point(125, 127),
+            Size = new Size(109, 24),
             CornerRadius = 6f
         };
         _btnReset.Click += (_, _) => ResetCalibrationRequested?.Invoke();
@@ -415,7 +426,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         _btnStart = new ModButton("▶   AVVIA", primary: true)
         {
-            Location = new Point(0, 350),
+            Location = new Point(0, 378),
             Size = new Size(244, 38),
             CornerRadius = 8f
         };
@@ -426,7 +437,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // 4. Vista 2: Tasti
         _viewKeys.Location = new Point(16, 83);
-        _viewKeys.Size = new Size(244, 388);
+        _viewKeys.Size = new Size(244, 416);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
@@ -462,7 +473,7 @@ internal sealed class MainForm : Form, IModMenuView
         Controls.Add(_viewKeys);
 
         // 5. Footer
-        _progressBar.Location = new Point(16, 480);
+        _progressBar.Location = new Point(16, 508);
         _progressBar.Size = new Size(244, 4);
         Controls.Add(_progressBar);
 
@@ -470,7 +481,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 488);
+        _lblProgress.Location = new Point(16, 516);
         _lblProgress.Size = new Size(244, 16);
         Controls.Add(_lblProgress);
     }

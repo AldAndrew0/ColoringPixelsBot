@@ -166,6 +166,35 @@ internal sealed class GameModService : IGameModService
         }
     }
 
+    public bool FocusMissingPixel(out string statusMessage)
+    {
+        statusMessage = string.Empty;
+        string? managedDir = _locator.FindManagedDirectory();
+        if (string.IsNullOrEmpty(managedDir))
+        {
+            statusMessage = "Cartella Coloring Pixels non trovata";
+            return false;
+        }
+
+        if (!_patcher.IsHookV4Installed(managedDir))
+        {
+            statusMessage = "Riavvia il gioco 1 volta per attivare Trova";
+            return false;
+        }
+
+        try
+        {
+            _ipc.RequestFocusMissingPixel(managedDir);
+            statusMessage = "Camera centrata sul pixel";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Errore Trova: " + ex.Message;
+            return false;
+        }
+    }
+
     public bool SetModStates(ModStates states, out string statusMessage)
     {
         statusMessage = string.Empty;

@@ -17,6 +17,12 @@ internal sealed class GameStateIpcBridge
     public const string StateFileName       = "pb_state.txt";
     public const string EngineCmdFileName   = "pb_engine.cmd";
     public const string BrushCfgFileName    = "pb_brush.cfg";
+    public const string FocusReqFileName    = "pb_focus.req";
+
+    public void RequestFocusMissingPixel(string managedDir)
+    {
+        File.WriteAllText(Path.Combine(managedDir, FocusReqFileName), "1");
+    }
 
     public int ReadBrushRadius(string? managedDir)
     {
