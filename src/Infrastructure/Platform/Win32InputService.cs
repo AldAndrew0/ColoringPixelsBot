@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Text;
 using System.Windows.Forms;
 using PixelBot.Core.Interfaces;
+using PixelBot.Core.Models;
 
 namespace PixelBot.Infrastructure.Platform;
 
@@ -75,12 +76,17 @@ internal sealed class Win32InputService : IInputService
 
         string title = sb.ToString();
         return title.Equals("Coloring Pixels", StringComparison.OrdinalIgnoreCase) ||
-               title.Equals("ColoringPixels", StringComparison.OrdinalIgnoreCase);
+               title.Equals("ColoringPixels", StringComparison.OrdinalIgnoreCase) ||
+               title.Equals("Coloring Voxels", StringComparison.OrdinalIgnoreCase) ||
+               title.Equals("ColoringVoxels", StringComparison.OrdinalIgnoreCase);
     }
 
-    public IntPtr FindGameWindow()
+    public IntPtr FindGameWindow(GameTarget target)
     {
-        foreach (var proc in Process.GetProcessesByName("ColoringPixels"))
+        string procName  = target.ProcessName();
+        string titleSp   = target.DisplayName();
+
+        foreach (var proc in Process.GetProcessesByName(procName))
         {
             try
             {
@@ -101,8 +107,8 @@ internal sealed class Win32InputService : IInputService
                     continue;
 
                 string title = proc.MainWindowTitle;
-                if (title.Equals("Coloring Pixels", StringComparison.OrdinalIgnoreCase) ||
-                    title.Equals("ColoringPixels", StringComparison.OrdinalIgnoreCase))
+                if (title.Equals(titleSp, StringComparison.OrdinalIgnoreCase) ||
+                    title.Equals(procName, StringComparison.OrdinalIgnoreCase))
                 {
                     _cachedGamePid = (uint)proc.Id;
                     return proc.MainWindowHandle;
@@ -111,7 +117,27 @@ internal sealed class Win32InputService : IInputService
             catch { }
         }
 
+        return IntPtr.Zero;
+    }
+
+    public IntPtr FindAnyGameWindow(out GameTarget detectedGame)
+    {
+        IntPtr voxels = FindGameWindow(GameTarget.ColoringVoxels);
+        if (voxels != IntPtr.Zero)
+        {
+            detectedGame = GameTarget.ColoringVoxels;
+            return voxels;
+        }
+
+        IntPtr pixels = FindGameWindow(GameTarget.ColoringPixels);
+        if (pixels != IntPtr.Zero)
+        {
+            detectedGame = GameTarget.ColoringPixels;
+            return pixels;
+        }
+
         _cachedGamePid = 0;
+        detectedGame = GameTarget.ColoringPixels;
         return IntPtr.Zero;
     }
 

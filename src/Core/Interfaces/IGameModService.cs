@@ -4,6 +4,11 @@ namespace PixelBot.Core.Interfaces;
 
 internal interface IGameModService
 {
+    GameTarget ActiveGame { get; }
+    void SetActiveGame(GameTarget target);
+    bool IsGameInstalled(GameTarget target);
+    GameTarget? DetectRunningGame();
+
     ModStates GetCurrentModStates();
     bool EnsureHookPreinstalledSilently(out string status);
     bool SetModStates(ModStates states, out string statusMessage);

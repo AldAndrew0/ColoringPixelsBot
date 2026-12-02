@@ -1,22 +1,36 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using PixelBot.Core.Models;
 
 namespace PixelBot.Infrastructure.Modding;
 
 /// <summary>
-/// Individua automaticamente la cartella Managed di Coloring Pixels su Steam e verifica se il gioco è attivo.
+/// Individua automaticamente le cartelle Managed su Steam per Coloring Pixels (2D) e Coloring Voxels (3D).
 /// </summary>
 internal sealed class SteamGameLocator
 {
-    public bool IsGameRunning()
+    public bool IsGameRunning(GameTarget target = GameTarget.ColoringPixels)
     {
-        return Process.GetProcessesByName("ColoringPixels").Length > 0;
+        return Process.GetProcessesByName(target.ProcessName()).Length > 0;
     }
 
-    public string? FindManagedDirectory()
+    public GameTarget? DetectRunningGame()
     {
-        foreach (var proc in Process.GetProcessesByName("ColoringPixels"))
+        if (IsGameRunning(GameTarget.ColoringVoxels))
+            return GameTarget.ColoringVoxels;
+        if (IsGameRunning(GameTarget.ColoringPixels))
+            return GameTarget.ColoringPixels;
+        return null;
+    }
+
+    public string? FindManagedDirectory(GameTarget target = GameTarget.ColoringPixels)
+    {
+        string procName   = target.ProcessName();
+        string folderName = target.SteamFolderName();
+        string managedSub = target.ManagedSubPath();
+
+        foreach (var proc in Process.GetProcessesByName(procName))
         {
             try
             {
@@ -26,7 +40,7 @@ internal sealed class SteamGameLocator
                     string? gameDir = Path.GetDirectoryName(exePath);
                     if (!string.IsNullOrEmpty(gameDir))
                     {
-                        string candidate = Path.Combine(gameDir, "ColoringPixels_Data", "Managed");
+                        string candidate = Path.Combine(gameDir, managedSub);
                         if (File.Exists(Path.Combine(candidate, "Assembly-CSharp.dll")))
                             return candidate;
                     }
@@ -35,19 +49,20 @@ internal sealed class SteamGameLocator
             catch { }
         }
 
-        string[] commonPaths =
+        string[] steamRoots =
         {
-            @"C:\Program Files (x86)\Steam\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"C:\Program Files\Steam\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"D:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"E:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed",
-            @"F:\SteamLibrary\steamapps\common\Coloring Pixels\ColoringPixels_Data\Managed"
+            @"C:\Program Files (x86)\Steam",
+            @"C:\Program Files\Steam",
+            @"D:\SteamLibrary",
+            @"E:\SteamLibrary",
+            @"F:\SteamLibrary"
         };
 
-        foreach (string p in commonPaths)
+        foreach (string root in steamRoots)
         {
-            if (File.Exists(Path.Combine(p, "Assembly-CSharp.dll")))
-                return p;
+            string candidate = Path.Combine(root, "steamapps", "common", folderName, managedSub);
+            if (File.Exists(Path.Combine(candidate, "Assembly-CSharp.dll")))
+                return candidate;
         }
 
         const string vdfPath = @"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf";
@@ -63,7 +78,7 @@ internal sealed class SteamGameLocator
                         if (parts.Length >= 4)
                         {
                             string libPath = parts[3].Replace(@"\\", @"\");
-                            string candidate = Path.Combine(libPath, "steamapps", "common", "Coloring Pixels", "ColoringPixels_Data", "Managed");
+                            string candidate = Path.Combine(libPath, "steamapps", "common", folderName, managedSub);
                             if (File.Exists(Path.Combine(candidate, "Assembly-CSharp.dll")))
                                 return candidate;
                         }

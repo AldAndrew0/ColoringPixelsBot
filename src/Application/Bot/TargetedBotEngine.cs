@@ -60,7 +60,20 @@ internal sealed class TargetedBotEngine : IBotEngine
         if (!_modService.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 100) || state == null)
         {
             if (!_modService.TryReadLiveGameState(out state) || state == null)
-                return 220;
+                return _modService.ActiveGame == GameTarget.ColoringVoxels ? 60 : 220;
+        }
+
+        if (state.Is3DVoxel)
+        {
+            int totalVolume = Math.Max(1, state.Cols * state.Rows * Math.Max(1, state.TotalLayers));
+            return totalVolume switch
+            {
+                <= 1000  => 24,   // Modelli 3D piccoli: fluido e rapidissimo
+                <= 4000  => 55,   // Modelli 3D medi
+                <= 15000 => 120,  // Modelli 3D grandi
+                <= 45000 => 220,  // Modelli 3D molto grandi
+                _        => 380   // Modelli 3D giganti
+            };
         }
 
         int totalCells = Math.Max(1, state.Cols * state.Rows);
@@ -94,9 +107,13 @@ internal sealed class TargetedBotEngine : IBotEngine
 
                     int completedColors = Math.Max(0, state.TotalColors - state.RemainingColors);
                     int currentIdx = Math.Min(state.TotalColors, completedColors + 1);
-                    string label = activeColorOnly
-                        ? $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px)"
-                        : $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}";
+                    string label = state.Is3DVoxel
+                        ? (activeColorOnly
+                            ? $"L{state.CurrentLayer}/{state.TotalLayers} • Colore #{state.SelectedColorId} ({state.ActiveColorVoxels} vx)"
+                            : $"L{state.CurrentLayer}/{state.TotalLayers} • Colore #{state.SelectedColorId} • {currentIdx}/{state.TotalColors}")
+                        : (activeColorOnly
+                            ? $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px)"
+                            : $"Colore #{state.SelectedColorId} ({state.TargetCells.Count} px) • {currentIdx}/{state.TotalColors}");
                     ProgressChanged?.Invoke(currentIdx, state.TotalColors, label);
                 }
 

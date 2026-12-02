@@ -14,6 +14,7 @@ internal interface IModMenuView
 
     event Action? ViewShown;
     event Action? ViewClosing;
+    event Action<GameTarget>? GameSelected;
     event Action? ToggleNoErrorsRequested;
     event Action? ToggleHighlighterRequested;
     event Action<int>? BrushRadiusChanged;
@@ -27,6 +28,7 @@ internal interface IModMenuView
 
     void LoadSettings(AppSettings settings);
     AppSettings ReadHotkeysFromView(AppSettings current);
+    void SetActiveGame(GameTarget target);
     void SetModStates(ModStates states);
     void SetBrushRadius(int radius);
     void SetHighlightStyle(int style);

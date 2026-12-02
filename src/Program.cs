@@ -30,13 +30,14 @@ internal static class Program
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
             // Infrastructure
-            var configStore  = new IniConfigStore();
-            var soundService = new SoftSoundService();
-            var inputService = new Win32InputService();
-            var gameLocator  = new SteamGameLocator();
-            var ipcBridge    = new GameStateIpcBridge();
-            var ilPatcher    = new AssemblyIlPatcher(gameLocator);
-            var modService   = new GameModService(gameLocator, ipcBridge, ilPatcher);
+            var configStore   = new IniConfigStore();
+            var soundService  = new SoftSoundService();
+            var inputService  = new Win32InputService();
+            var gameLocator   = new SteamGameLocator();
+            var ipcBridge     = new GameStateIpcBridge();
+            var pixelsPatcher = new AssemblyIlPatcher(gameLocator);
+            var voxelsPatcher = new VoxelsIlPatcher(gameLocator);
+            var modService    = new GameModService(gameLocator, ipcBridge, pixelsPatcher, voxelsPatcher);
 
             // Application
             var botEngine = new TargetedBotEngine(modService);

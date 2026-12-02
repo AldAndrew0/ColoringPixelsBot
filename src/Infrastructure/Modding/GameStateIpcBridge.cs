@@ -227,6 +227,43 @@ internal sealed class GameStateIpcBridge
             string body   = nl >= 0 ? raw.Substring(nl + 1).Trim() : string.Empty;
 
             string[] p = header.Split(',');
+
+            // Formato 3D Coloring Voxels:
+            // V3D,xBounds,yBounds,zBounds,selectedLayer,totalColors,remColors,selectedCol,layerClickableCount,activeColorCount
+            if (p.Length >= 10 && p[0] == "V3D")
+            {
+                if (!int.TryParse(p[1], out int xb) ||
+                    !int.TryParse(p[2], out int yb) ||
+                    !int.TryParse(p[3], out int zb) ||
+                    !int.TryParse(p[4], out int selLayer) ||
+                    !int.TryParse(p[5], out int totCols) ||
+                    !int.TryParse(p[6], out int remCols) ||
+                    !int.TryParse(p[7], out int selCol) ||
+                    !int.TryParse(p[8], out int layerRem) ||
+                    !int.TryParse(p[9], out int activeCnt))
+                {
+                    return false;
+                }
+
+                if (xb < 1 || yb < 1 || zb < 1 || totCols < 1)
+                    return false;
+
+                state = new LiveGameState
+                {
+                    Is3DVoxel         = true,
+                    Cols              = xb,
+                    Rows              = zb,
+                    CurrentLayer      = selLayer + 1,
+                    TotalLayers       = yb,
+                    TotalColors       = totCols,
+                    RemainingColors   = remCols,
+                    SelectedColorId   = selCol + 1,
+                    RemainingVoxels   = layerRem,
+                    ActiveColorVoxels = activeCnt
+                };
+                return true;
+            }
+
             if (p.Length < 11)
                 return false;
 

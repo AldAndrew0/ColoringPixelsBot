@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.6.0] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.0.md)
+
+### Added & Changed
+- **Major #6 — Supporto Multi-Gioco 2D + 3D (*Coloring Pixels* & *Coloring Voxels*)**:
+  - Nuovo patcher IL dedicato **`VoxelsIlPatcher.cs` (`PB_VoxelHookV2`, 13/13 metodi verificati su stack IL e visibilità cross-class)** per *Coloring Voxels* (Unity Mono 3D) con tutte le funzioni del Mod Menu: Motore In-Engine 3D a mouse libero e auto-layer, `⚡ COLORE`, `No-Errori`, `Evidenziatore` personalizzabile (`Grigio/Ciano/Giallo/Anteprima`), `Pennello 1×1 / 3×3 / 5×5`, `◎ TROVA VOXEL` (camera 3D) ed `Evento` stagionale/anti-neve live istantaneo.
+  - Nuovo selettore a tendina **`GIOCO`** in cima alla finestra che separa completamente i due pannelli **`MOD PIXELS (2D)`** e **`MOD VOXELS (3D)`** con auto-switch all'avvio del gioco.
+
+---
+
 ## [26.5.5] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.5.md)
 
 ### Changed & Removed

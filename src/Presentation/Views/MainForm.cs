@@ -13,39 +13,32 @@ namespace PixelBot.Presentation.Views;
 
 /// <summary>
 /// View pura MVP del Mod Menu in stile pixel-art Coloring Pixels:
-/// layout ampio (336px), controlli grandi e facili da cliccare, palette Dark Craft + Oro Libro.
+/// menu a tendina in alto per scegliere il gioco + 2 Mod Menu separati (Coloring Pixels 2D e Coloring Voxels 3D).
 /// </summary>
 internal sealed class MainForm : Form, IModMenuView
 {
     private const int CS_DROPSHADOW = 0x00020000;
+    private const string GameLabelPixels = "Coloring Pixels (2D)";
+    private const string GameLabelVoxels = "Coloring Voxels (3D)";
 
     private volatile bool _isWindowVisible = true;
     private volatile bool _isRecordingKey;
     private AppSettings _currentSettings = new();
+    private GameTarget _activeGame = GameTarget.ColoringPixels;
 
     private TrayIconController? _trayController;
 
+    private DarkDropdown _ddGameSelector = null!;
     private ModTabButton _tabMod  = null!;
     private ModTabButton _tabKeys = null!;
     private readonly Panel _viewBot  = new();
     private readonly Panel _viewKeys = new();
 
-    private readonly Label _lblGridVal   = new();
-    private readonly Label _lblColorsVal = new();
-    private readonly Label _lblPixelVal  = new();
+    private GameModMenuPanel _pixelsPanel = null!;
+    private GameModMenuPanel _voxelsPanel = null!;
 
-    private ModToggleRow _rowModNoErrors    = null!;
-    private ModToggleRow _rowModHighlighter = null!;
-    private DarkDropdown _ddHighlightStyle  = null!;
-    private DarkDropdown _ddBrushSize       = null!;
-    private DarkDropdown _ddSeasonal        = null!;
-    private ModButton _btnFocusMissing      = null!;
-    private ModButton _btnCompleteColor     = null!;
-    private ModButton _btnStart             = null!;
-    private readonly Label _lblStatusDot    = new();
-    private readonly Label _lblCalibStatus  = new();
     private readonly ModProgressBar _progressBar = new();
-    private readonly Label _lblProgress     = new();
+    private readonly Label _lblProgress = new();
 
     private ModButton _btnKeyStart  = null!;
     private ModButton _btnKeyToggle = null!;
@@ -57,6 +50,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     public event Action? ViewShown;
     public event Action? ViewClosing;
+    public event Action<GameTarget>? GameSelected;
     public event Action? ToggleNoErrorsRequested;
     public event Action? ToggleHighlighterRequested;
     public event Action<int>? BrushRadiusChanged;
@@ -67,6 +61,8 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? StartStopRequested;
     public event Action? SaveHotkeysRequested;
     public event Action? ToggleVisibilityRequested;
+
+    private GameModMenuPanel ActivePanel => _activeGame == GameTarget.ColoringVoxels ? _voxelsPanel : _pixelsPanel;
 
     protected override CreateParams CreateParams
     {
@@ -89,7 +85,7 @@ internal sealed class MainForm : Form, IModMenuView
         KeyPreview = true;
         Opacity = 0.95;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(336, 562);
+        ClientSize = new Size(336, 602);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
         Font = new Font("Consolas", 9f, FontStyle.Regular);
@@ -137,7 +133,6 @@ internal sealed class MainForm : Form, IModMenuView
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        // Cornice pixel-art esterna stile Coloring Pixels (2px ink + accento oro superiore)
         using (var ink = new Pen(ModTheme.PixelBorder, 2f))
             e.Graphics.DrawRectangle(ink, 1, 1, Width - 2, Height - 2);
 
@@ -213,10 +208,49 @@ internal sealed class MainForm : Form, IModMenuView
 
         Controls.Add(header);
 
-        // ── 2. TAB BAR PIXEL-ART ──────────────────────────────────────────────
-        var tabBar = new Panel
+        // ── 2. SELETTORE GIOCO IN ALTO (MENU A TENDINA DEDICATO) ──────────────
+        var gameBar = new Panel
         {
             Location = new Point(2, 47),
+            Size = new Size(Width - 4, 40),
+            BackColor = ModTheme.Base
+        };
+        gameBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.PixelBorder, 2f);
+            e.Graphics.DrawLine(pen, 0, gameBar.Height - 1, gameBar.Width, gameBar.Height - 1);
+        };
+
+        var lblGame = new Label
+        {
+            Text = "GIOCO",
+            Font = new Font("Consolas", 8f, FontStyle.Bold),
+            ForeColor = ModTheme.Accent,
+            BackColor = ModTheme.Base,
+            Location = new Point(14, 12),
+            Size = new Size(46, 16)
+        };
+        gameBar.Controls.Add(lblGame);
+
+        _ddGameSelector = new DarkDropdown(new[] { GameLabelPixels, GameLabelVoxels }, GameLabelPixels)
+        {
+            Location = new Point(64, 5),
+            Size = new Size(254, 28)
+        };
+        _ddGameSelector.SelectionChanged += val =>
+        {
+            GameTarget target = val == GameLabelVoxels
+                ? GameTarget.ColoringVoxels
+                : GameTarget.ColoringPixels;
+            GameSelected?.Invoke(target);
+        };
+        gameBar.Controls.Add(_ddGameSelector);
+        Controls.Add(gameBar);
+
+        // ── 3. TAB BAR PIXEL-ART ──────────────────────────────────────────────
+        var tabBar = new Panel
+        {
+            Location = new Point(2, 87),
             Size = new Size(Width - 4, 34),
             BackColor = ModTheme.Base
         };
@@ -245,201 +279,36 @@ internal sealed class MainForm : Form, IModMenuView
         tabBar.Controls.Add(_tabKeys);
         Controls.Add(tabBar);
 
-        // ── 3. VISTA 1: MOD MENU (AMPIA 304px — AZIONI PRINCIPALI IN ALTO!) ───
-        _viewBot.Location = new Point(16, 91);
+        // ── 4. VISTA 1: CONTENITORE DEI 2 MOD MENU SEPARATI ───────────────────
+        _viewBot.Location = new Point(16, 131);
         _viewBot.Size = new Size(304, 426);
         _viewBot.BackColor = ModTheme.Base;
 
-        // A. Telemetria Live (GRIGLIA | COLORI | PIXEL)
-        var telemetryBar = new ModCardPanel
-        {
-            Location = new Point(0, 0),
-            Size = new Size(304, 48)
-        };
-        telemetryBar.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 101, 10, 101, 38);
-            e.Graphics.DrawLine(pen, 203, 10, 203, 38);
-        };
+        _pixelsPanel = BuildGamePanel(
+            is3D: false,
+            cap1: "GRIGLIA", cap2: "COLORI", cap3: "PIXEL",
+            focusLabel: "◎ TROVA PIXEL",
+            modHeader: "MOD PIXELS (2D)",
+            defaultStatus: "Apri Coloring Pixels",
+            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Diwali", "Pasqua", "Founders" });
 
-        AddTelemetryColumn(telemetryBar, "GRIGLIA", _lblGridVal,   x: 4,   w: 94);
-        AddTelemetryColumn(telemetryBar, "COLORI",  _lblColorsVal, x: 105, w: 94);
-        AddTelemetryColumn(telemetryBar, "PIXEL",   _lblPixelVal,  x: 207, w: 93);
-        _viewBot.Controls.Add(telemetryBar);
+        _voxelsPanel = BuildGamePanel(
+            is3D: true,
+            cap1: "LAYER", cap2: "COLORI", cap3: "VOXEL",
+            focusLabel: "◎ TROVA VOXEL",
+            modHeader: "MOD VOXELS (3D)",
+            defaultStatus: "Apri Coloring Voxels",
+            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Pasqua", "Founders" });
 
-        // B. Pulsanti Azione Principali ben visibili e facilissimi da cliccare
-        _btnStart = new ModButton("▶  AVVIA BOT", primary: true)
-        {
-            Location = new Point(0, 56),
-            Size = new Size(304, 42)
-        };
-        _btnStart.Click += (_, _) => StartStopRequested?.Invoke();
-        _viewBot.Controls.Add(_btnStart);
+        _pixelsPanel.Root.Visible = true;
+        _voxelsPanel.Root.Visible = false;
 
-        _btnCompleteColor = new ModButton("⚡ COLORE", primary: false)
-        {
-            Location = new Point(0, 105),
-            Size = new Size(148, 34)
-        };
-        _btnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
-        _viewBot.Controls.Add(_btnCompleteColor);
-
-        _btnFocusMissing = new ModButton("◎ TROVA PIXEL", primary: false)
-        {
-            Location = new Point(156, 105),
-            Size = new Size(148, 34)
-        };
-        _btnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
-        _viewBot.Controls.Add(_btnFocusMissing);
-
-        // C. Sezione MOD IN-GAME (5 righe chiare e facili da cliccare)
-        _viewBot.Controls.Add(CreateSectionHeader("MOD IN-GAME", new Point(2, 148)));
-
-        var modCard = new ModCardPanel
-        {
-            Location = new Point(0, 165),
-            Size = new Size(304, 198)
-        };
-        modCard.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 12, 118, modCard.Width - 12, 118);
-            e.Graphics.DrawLine(pen, 12, 158, modCard.Width - 12, 158);
-        };
-
-        _rowModNoErrors = new ModToggleRow("No-Errori")
-        {
-            Location = new Point(4, 4),
-            Size = new Size(296, 37),
-            ShowBottomDivider = true
-        };
-        _rowModNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
-        modCard.Controls.Add(_rowModNoErrors);
-
-        _rowModHighlighter = new ModToggleRow("Evidenziatore")
-        {
-            Location = new Point(4, 41),
-            Size = new Size(296, 37),
-            ShowBottomDivider = true
-        };
-        _rowModHighlighter.Click += (_, _) => ToggleHighlighterRequested?.Invoke();
-        modCard.Controls.Add(_rowModHighlighter);
-
-        var lblHighStyle = new Label
-        {
-            Text = "Colore Evidenzia",
-            Font = new Font("Consolas", 9f, FontStyle.Bold),
-            ForeColor = ModTheme.TextMuted,
-            BackColor = ModTheme.Surface,
-            Location = new Point(14, 88),
-            Size = new Size(144, 20)
-        };
-        modCard.Controls.Add(lblHighStyle);
-
-        _ddHighlightStyle = new DarkDropdown(new[] { "Grigio", "Ciano", "Giallo", "Anteprima" }, "Grigio")
-        {
-            Location = new Point(176, 83),
-            Size = new Size(116, 28)
-        };
-        _ddHighlightStyle.SelectionChanged += val =>
-        {
-            int style = val switch { "Ciano" => 1, "Giallo" => 2, "Anteprima" => 3, _ => 0 };
-            HighlightStyleChanged?.Invoke(style);
-        };
-        modCard.Controls.Add(_ddHighlightStyle);
-
-        var lblBrush = new Label
-        {
-            Text = "Pennello",
-            Font = new Font("Consolas", 9f, FontStyle.Bold),
-            ForeColor = ModTheme.TextMuted,
-            BackColor = ModTheme.Surface,
-            Location = new Point(14, 128),
-            Size = new Size(120, 20)
-        };
-        modCard.Controls.Add(lblBrush);
-
-        _ddBrushSize = new DarkDropdown(new[] { "1×1", "3×3", "5×5" }, "1×1")
-        {
-            Location = new Point(176, 123),
-            Size = new Size(116, 28)
-        };
-        _ddBrushSize.SelectionChanged += val =>
-        {
-            int r = val switch { "3×3" => 1, "5×5" => 2, _ => 0 };
-            BrushRadiusChanged?.Invoke(r);
-        };
-        modCard.Controls.Add(_ddBrushSize);
-
-        var lblSeasonal = new Label
-        {
-            Text = "Evento",
-            Font = new Font("Consolas", 9f, FontStyle.Bold),
-            ForeColor = ModTheme.TextMuted,
-            BackColor = ModTheme.Surface,
-            Location = new Point(14, 168),
-            Size = new Size(120, 20)
-        };
-        modCard.Controls.Add(lblSeasonal);
-
-        _ddSeasonal = new DarkDropdown(
-            new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Diwali", "Pasqua", "Founders" },
-            "Auto")
-        {
-            Location = new Point(176, 163),
-            Size = new Size(116, 28)
-        };
-        _ddSeasonal.SelectionChanged += val =>
-        {
-            int code = val switch
-            {
-                "Nessuno"      => 0,
-                "Halloween"    => 1,
-                "Natale"       => 2,
-                "S. Valentino" => 3,
-                "S. Patrizio"  => 4,
-                "Diwali"       => 5,
-                "Pasqua"       => 6,
-                "Founders"     => 7,
-                _              => -1
-            };
-            SeasonalOverrideChanged?.Invoke(code);
-        };
-        modCard.Controls.Add(_ddSeasonal);
-
-        _viewBot.Controls.Add(modCard);
-
-        // D. Card Stato Live 100% automatico (calibrazione, velocità e motore automatici)
-        _viewBot.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 371)));
-
-        var botCard = new ModCardPanel
-        {
-            Location = new Point(0, 388),
-            Size = new Size(304, 36)
-        };
-
-        _lblStatusDot.Text = "●";
-        _lblStatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-        _lblStatusDot.ForeColor = ModTheme.TextMuted;
-        _lblStatusDot.BackColor = ModTheme.Surface;
-        _lblStatusDot.Location = new Point(12, 10);
-        _lblStatusDot.Size = new Size(14, 16);
-        botCard.Controls.Add(_lblStatusDot);
-
-        _lblCalibStatus.Text = "Apri Coloring Pixels";
-        _lblCalibStatus.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
-        _lblCalibStatus.ForeColor = ModTheme.Text;
-        _lblCalibStatus.BackColor = ModTheme.Surface;
-        _lblCalibStatus.Location = new Point(28, 10);
-        _lblCalibStatus.Size = new Size(262, 16);
-        botCard.Controls.Add(_lblCalibStatus);
-
-        _viewBot.Controls.Add(botCard);
+        _viewBot.Controls.Add(_pixelsPanel.Root);
+        _viewBot.Controls.Add(_voxelsPanel.Root);
         Controls.Add(_viewBot);
 
-        // ── 4. VISTA 2: TASTI (SOLO 2 SCORCIATOIE) ────────────────────────────
-        _viewKeys.Location = new Point(16, 91);
+        // ── 5. VISTA 2: TASTI (SOLO 2 SCORCIATOIE) ────────────────────────────
+        _viewKeys.Location = new Point(16, 131);
         _viewKeys.Size = new Size(304, 426);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
@@ -471,8 +340,8 @@ internal sealed class MainForm : Form, IModMenuView
 
         Controls.Add(_viewKeys);
 
-        // ── 5. FOOTER PIXEL-ART ───────────────────────────────────────────────
-        _progressBar.Location = new Point(16, 524);
+        // ── 6. FOOTER PIXEL-ART ───────────────────────────────────────────────
+        _progressBar.Location = new Point(16, 564);
         _progressBar.Size = new Size(304, 10);
         Controls.Add(_progressBar);
 
@@ -480,9 +349,206 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 538);
+        _lblProgress.Location = new Point(16, 578);
         _lblProgress.Size = new Size(304, 18);
         Controls.Add(_lblProgress);
+    }
+
+    private GameModMenuPanel BuildGamePanel(
+        bool is3D,
+        string cap1, string cap2, string cap3,
+        string focusLabel,
+        string modHeader,
+        string defaultStatus,
+        string[] seasonalOptions)
+    {
+        var panel = new GameModMenuPanel();
+        panel.Root.Location = new Point(0, 0);
+        panel.Root.Size = new Size(304, 426);
+        panel.Root.BackColor = ModTheme.Base;
+
+        // A. Telemetria Live
+        var telemetryBar = new ModCardPanel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(304, 48)
+        };
+        telemetryBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 101, 10, 101, 38);
+            e.Graphics.DrawLine(pen, 203, 10, 203, 38);
+        };
+
+        AddTelemetryColumn(telemetryBar, cap1, panel.Val1, x: 4,   w: 94);
+        AddTelemetryColumn(telemetryBar, cap2, panel.Val2, x: 105, w: 94);
+        AddTelemetryColumn(telemetryBar, cap3, panel.Val3, x: 207, w: 93);
+        panel.Root.Controls.Add(telemetryBar);
+
+        // B. Pulsanti Azione Principali
+        panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
+        {
+            Location = new Point(0, 56),
+            Size = new Size(304, 42)
+        };
+        panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnStart);
+
+        panel.BtnCompleteColor = new ModButton("⚡ COLORE", primary: false)
+        {
+            Location = new Point(0, 105),
+            Size = new Size(148, 34)
+        };
+        panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnCompleteColor);
+
+        panel.BtnFocusMissing = new ModButton(focusLabel, primary: false)
+        {
+            Location = new Point(156, 105),
+            Size = new Size(148, 34)
+        };
+        panel.BtnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnFocusMissing);
+
+        // C. Mod In-Game dedicate
+        panel.Root.Controls.Add(CreateSectionHeader(modHeader, new Point(2, 148)));
+
+        var modCard = new ModCardPanel
+        {
+            Location = new Point(0, 165),
+            Size = new Size(304, 198)
+        };
+        modCard.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 12, 118, modCard.Width - 12, 118);
+            e.Graphics.DrawLine(pen, 12, 158, modCard.Width - 12, 158);
+        };
+
+        panel.RowNoErrors = new ModToggleRow("No-Errori")
+        {
+            Location = new Point(4, 4),
+            Size = new Size(296, 37),
+            ShowBottomDivider = true
+        };
+        panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
+        modCard.Controls.Add(panel.RowNoErrors);
+
+        panel.RowHighlighter = new ModToggleRow("Evidenziatore")
+        {
+            Location = new Point(4, 41),
+            Size = new Size(296, 37),
+            ShowBottomDivider = true
+        };
+        panel.RowHighlighter.Click += (_, _) => ToggleHighlighterRequested?.Invoke();
+        modCard.Controls.Add(panel.RowHighlighter);
+
+        modCard.Controls.Add(new Label
+        {
+            Text = "Colore Evidenzia",
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 88),
+            Size = new Size(144, 20)
+        });
+
+        panel.DdHighlightStyle = new DarkDropdown(new[] { "Grigio", "Ciano", "Giallo", "Anteprima" }, "Grigio")
+        {
+            Location = new Point(176, 83),
+            Size = new Size(116, 28)
+        };
+        panel.DdHighlightStyle.SelectionChanged += val =>
+        {
+            int style = val switch { "Ciano" => 1, "Giallo" => 2, "Anteprima" => 3, _ => 0 };
+            HighlightStyleChanged?.Invoke(style);
+        };
+        modCard.Controls.Add(panel.DdHighlightStyle);
+
+        modCard.Controls.Add(new Label
+        {
+            Text = "Pennello",
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 128),
+            Size = new Size(120, 20)
+        });
+
+        panel.DdBrushSize = new DarkDropdown(new[] { "1×1", "3×3", "5×5" }, "1×1")
+        {
+            Location = new Point(176, 123),
+            Size = new Size(116, 28)
+        };
+        panel.DdBrushSize.SelectionChanged += val =>
+        {
+            int r = val switch { "3×3" => 1, "5×5" => 2, _ => 0 };
+            BrushRadiusChanged?.Invoke(r);
+        };
+        modCard.Controls.Add(panel.DdBrushSize);
+
+        modCard.Controls.Add(new Label
+        {
+            Text = "Evento",
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 168),
+            Size = new Size(120, 20)
+        });
+
+        panel.DdSeasonal = new DarkDropdown(seasonalOptions, "Auto")
+        {
+            Location = new Point(176, 163),
+            Size = new Size(116, 28)
+        };
+        panel.DdSeasonal.SelectionChanged += val =>
+        {
+            int code = val switch
+            {
+                "Nessuno"      => 0,
+                "Halloween"    => 1,
+                "Natale"       => 2,
+                "S. Valentino" => 3,
+                "S. Patrizio"  => 4,
+                "Diwali"       => is3D ? -1 : 5,
+                "Pasqua"       => 6,
+                "Founders"     => 7,
+                _              => -1
+            };
+            SeasonalOverrideChanged?.Invoke(code);
+        };
+        modCard.Controls.Add(panel.DdSeasonal);
+
+        panel.Root.Controls.Add(modCard);
+
+        // D. Card Stato Live compatta
+        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 371)));
+
+        var statusCard = new ModCardPanel
+        {
+            Location = new Point(0, 388),
+            Size = new Size(304, 36)
+        };
+
+        panel.StatusDot.Text = "●";
+        panel.StatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+        panel.StatusDot.ForeColor = ModTheme.TextMuted;
+        panel.StatusDot.BackColor = ModTheme.Surface;
+        panel.StatusDot.Location = new Point(12, 10);
+        panel.StatusDot.Size = new Size(14, 16);
+        statusCard.Controls.Add(panel.StatusDot);
+
+        panel.StatusText.Text = defaultStatus;
+        panel.StatusText.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+        panel.StatusText.ForeColor = ModTheme.Text;
+        panel.StatusText.BackColor = ModTheme.Surface;
+        panel.StatusText.Location = new Point(28, 10);
+        panel.StatusText.Size = new Size(262, 16);
+        statusCard.Controls.Add(panel.StatusText);
+
+        panel.Root.Controls.Add(statusCard);
+        return panel;
     }
 
     private static Label CreateSectionHeader(string text, Point loc) => new()
@@ -616,49 +682,59 @@ internal sealed class MainForm : Form, IModMenuView
         return current;
     }
 
+    public void SetActiveGame(GameTarget target)
+    {
+        _activeGame = target;
+        bool isVoxels = target == GameTarget.ColoringVoxels;
+        _ddGameSelector.SelectedItem = isVoxels ? GameLabelVoxels : GameLabelPixels;
+        _pixelsPanel.Root.Visible = !isVoxels;
+        _voxelsPanel.Root.Visible = isVoxels;
+    }
+
     public void SetModStates(ModStates states)
     {
-        _rowModNoErrors.Checked = states.NoErrorsEnabled;
-        _rowModHighlighter.Checked = states.HighlighterEnabled;
+        ActivePanel.RowNoErrors.Checked = states.NoErrorsEnabled;
+        ActivePanel.RowHighlighter.Checked = states.HighlighterEnabled;
     }
 
     public void SetBrushRadius(int radius)
     {
-        _ddBrushSize.SelectedItem = radius switch { 1 => "3×3", 2 => "5×5", _ => "1×1" };
+        ActivePanel.DdBrushSize.SelectedItem = radius switch { 1 => "3×3", 2 => "5×5", _ => "1×1" };
     }
 
     public void SetHighlightStyle(int style)
     {
-        _ddHighlightStyle.SelectedItem = style switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
+        ActivePanel.DdHighlightStyle.SelectedItem = style switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
     }
 
     public void SetSeasonalOverride(int seasonalCode)
     {
-        _ddSeasonal.SelectedItem = seasonalCode switch
+        string text = seasonalCode switch
         {
             0 => "Nessuno",
             1 => "Halloween",
             2 => "Natale",
             3 => "S. Valentino",
             4 => "S. Patrizio",
-            5 => "Diwali",
+            5 => _activeGame == GameTarget.ColoringVoxels ? "Auto" : "Diwali",
             6 => "Pasqua",
             7 => "Founders",
             _ => "Auto"
         };
+        ActivePanel.DdSeasonal.SelectedItem = text;
     }
 
-    public void SetTelemetry(string grid, string colors, string pixel)
+    public void SetTelemetry(string col1, string col2, string col3)
     {
-        _lblGridVal.Text   = grid;
-        _lblColorsVal.Text = colors;
-        _lblPixelVal.Text  = pixel;
+        ActivePanel.Val1.Text = col1;
+        ActivePanel.Val2.Text = col2;
+        ActivePanel.Val3.Text = col3;
     }
 
     public void SetCalibrationStatus(string text, bool isReady)
     {
-        _lblStatusDot.ForeColor = isReady ? ModTheme.Accent : ModTheme.TextMuted;
-        _lblCalibStatus.Text = text;
+        ActivePanel.StatusDot.ForeColor = isReady ? ModTheme.Accent : ModTheme.TextMuted;
+        ActivePanel.StatusText.Text = text;
     }
 
     public void SetFooterText(string text) => _lblProgress.Text = text;
@@ -667,8 +743,11 @@ internal sealed class MainForm : Form, IModMenuView
 
     public void SetRunningState(bool isRunning)
     {
-        _btnStart.Text = isRunning ? "■  FERMA BOT" : "▶  AVVIA BOT";
-        _btnStart.Invalidate();
+        string txt = isRunning ? "■  FERMA BOT" : "▶  AVVIA BOT";
+        _pixelsPanel.BtnStart.Text = txt;
+        _voxelsPanel.BtnStart.Text = txt;
+        _pixelsPanel.BtnStart.Invalidate();
+        _voxelsPanel.BtnStart.Invalidate();
     }
 
     public void ShowModMenuTab() => SwitchView(showBot: true);
@@ -708,5 +787,23 @@ internal sealed class MainForm : Form, IModMenuView
             BeginInvoke(action);
         else
             action();
+    }
+
+    private sealed class GameModMenuPanel
+    {
+        public Panel Root { get; } = new();
+        public Label Val1 { get; } = new();
+        public Label Val2 { get; } = new();
+        public Label Val3 { get; } = new();
+        public ModButton BtnStart { get; set; } = null!;
+        public ModButton BtnCompleteColor { get; set; } = null!;
+        public ModButton BtnFocusMissing { get; set; } = null!;
+        public ModToggleRow RowNoErrors { get; set; } = null!;
+        public ModToggleRow RowHighlighter { get; set; } = null!;
+        public DarkDropdown DdHighlightStyle { get; set; } = null!;
+        public DarkDropdown DdBrushSize { get; set; } = null!;
+        public DarkDropdown DdSeasonal { get; set; } = null!;
+        public Label StatusDot { get; } = new();
+        public Label StatusText { get; } = new();
     }
 }

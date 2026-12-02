@@ -26,6 +26,7 @@ internal sealed class ModMenuPresenter : IDisposable
     private ModStates _modStates;
     private LiveGameState? _lastState;
     private IntPtr _lastGameHwnd = IntPtr.Zero;
+    private GameTarget? _lastDetectedRunning;
     private bool _hookReady;
     private volatile bool _isClosing;
 
@@ -70,6 +71,7 @@ internal sealed class ModMenuPresenter : IDisposable
     {
         _view.ViewShown                    += OnViewShown;
         _view.ViewClosing                  += OnViewClosing;
+        _view.GameSelected                 += OnGameSelected;
         _view.ToggleNoErrorsRequested      += OnToggleNoErrors;
         _view.ToggleHighlighterRequested   += OnToggleHighlighter;
         _view.BrushRadiusChanged           += OnBrushRadiusChanged;
@@ -87,11 +89,9 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private void InitializeView()
     {
+        _lastDetectedRunning = _modService.DetectRunningGame();
         _view.LoadSettings(_settings);
-        _view.SetModStates(_modStates);
-        _view.SetBrushRadius(_modService.GetBrushRadius());
-        _view.SetHighlightStyle(_modService.GetHighlightStyle());
-        _view.SetSeasonalOverride(_modService.GetSeasonalOverride());
+        SyncViewToActiveGame();
         UpdateFooterText();
         RefreshLiveTelemetry(requestFresh: false);
 
@@ -102,6 +102,50 @@ internal sealed class ModMenuPresenter : IDisposable
         });
 
         _liveSyncTimer.Start();
+    }
+
+    private void SyncViewToActiveGame()
+    {
+        GameTarget active = _modService.ActiveGame;
+        _view.SetActiveGame(active);
+
+        _modStates = _modService.GetCurrentModStates();
+        _view.SetModStates(_modStates);
+        _view.SetBrushRadius(_modService.GetBrushRadius());
+        _view.SetHighlightStyle(_modService.GetHighlightStyle());
+        _view.SetSeasonalOverride(_modService.GetSeasonalOverride());
+    }
+
+    private void SwitchToGame(GameTarget target, bool playSound)
+    {
+        if (_modService.ActiveGame == target)
+            return;
+
+        _modService.SetActiveGame(target);
+        _lastState = null;
+        _lastGameHwnd = IntPtr.Zero;
+        _hookReady = _modService.EnsureHookPreinstalledSilently(out string hookStatus);
+        SyncViewToActiveGame();
+        RefreshLiveTelemetry(requestFresh: false);
+
+        if (!string.IsNullOrEmpty(hookStatus))
+            _view.SetFooterText(hookStatus);
+        else
+            _view.SetFooterText($"Mod Menu: {target.DisplayName()}");
+
+        if (playSound)
+            _sound.PlayClick();
+    }
+
+    private void OnGameSelected(GameTarget selected)
+    {
+        if (_bot.IsRunning)
+        {
+            _view.SetActiveGame(_modService.ActiveGame);
+            return;
+        }
+
+        SwitchToGame(selected, playSound: true);
     }
 
     private void OnViewShown() => _keyboardHook.Install();
@@ -143,6 +187,18 @@ internal sealed class ModMenuPresenter : IDisposable
         if (_bot.IsRunning)
             return;
 
+        // Auto-switch solo quando viene appena avviato un gioco diverso, senza sovrascrivere la scelta manuale
+        GameTarget? running = _modService.DetectRunningGame();
+        if (running != _lastDetectedRunning)
+        {
+            _lastDetectedRunning = running;
+            if (running.HasValue && running.Value != _modService.ActiveGame)
+            {
+                SwitchToGame(running.Value, playSound: false);
+                return;
+            }
+        }
+
         if (!_hookReady)
         {
             _hookReady = _modService.EnsureHookPreinstalledSilently(out string hookStatus);
@@ -155,13 +211,14 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private bool RefreshLiveTelemetry(bool requestFresh)
     {
-        IntPtr gameHwnd = _input.FindGameWindow();
+        GameTarget active = _modService.ActiveGame;
+        IntPtr gameHwnd = _input.FindGameWindow(active);
         if (gameHwnd == IntPtr.Zero)
         {
             _lastState = null;
             _lastGameHwnd = IntPtr.Zero;
             _view.SetTelemetry("—", "—", "—");
-            _view.SetCalibrationStatus("Apri Coloring Pixels", isReady: false);
+            _view.SetCalibrationStatus($"Apri {active.DisplayName()}", isReady: false);
             return false;
         }
 
@@ -176,14 +233,28 @@ internal sealed class ModMenuPresenter : IDisposable
         {
             _lastState = null;
             _view.SetTelemetry("—", "—", "—");
-            _view.SetCalibrationStatus("Apri un disegno nel gioco", isReady: false);
+            _view.SetCalibrationStatus(
+                active == GameTarget.ColoringVoxels ? "Apri un modello nel gioco" : "Apri un disegno nel gioco",
+                isReady: false);
             return false;
         }
 
         _lastState = state;
-        string gridText   = $"{state.Cols}×{state.Rows}";
         string colorsText = $"{state.RemainingColors}/{state.TotalColors}";
 
+        if (state.Is3DVoxel)
+        {
+            string layerText = $"{state.CurrentLayer}/{state.TotalLayers}";
+            string voxelText = $"{state.RemainingVoxels}";
+            _view.SetTelemetry(layerText, colorsText, voxelText);
+            string status = state.SelectedColorId > 0
+                ? $"Colore #{state.SelectedColorId} • {state.ActiveColorVoxels} voxel"
+                : $"Modello {state.Cols}×{state.TotalLayers}×{state.Rows}";
+            _view.SetCalibrationStatus(status, isReady: true);
+            return true;
+        }
+
+        string gridText = $"{state.Cols}×{state.Rows}";
         if (_input.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
         {
             double pw = state.GetPixelSquareWidth(clientRect);
@@ -296,13 +367,16 @@ internal sealed class ModMenuPresenter : IDisposable
         if (_bot.IsRunning)
             return;
 
-        IntPtr gameHwnd = _input.FindGameWindow();
+        IntPtr gameHwnd = _input.FindAnyGameWindow(out GameTarget detected);
         if (gameHwnd == IntPtr.Zero)
         {
             _sound.PlayStop();
-            _view.SetFooterText("Apri Coloring Pixels prima");
+            _view.SetFooterText($"Apri {_modService.ActiveGame.DisplayName()} prima");
             return;
         }
+
+        if (detected != _modService.ActiveGame)
+            SwitchToGame(detected, playSound: false);
 
         _lastGameHwnd = gameHwnd;
         RefreshLiveTelemetry(requestFresh: true);
@@ -326,14 +400,17 @@ internal sealed class ModMenuPresenter : IDisposable
             return;
         }
 
-        IntPtr gameHwnd = _input.FindGameWindow();
+        IntPtr gameHwnd = _input.FindAnyGameWindow(out GameTarget detected);
         if (gameHwnd == IntPtr.Zero)
         {
             _sound.PlayStop();
-            _view.SetFooterText("Apri Coloring Pixels prima di avviare");
+            _view.SetFooterText($"Apri {_modService.ActiveGame.DisplayName()} prima");
             _view.ShowAppWindow();
             return;
         }
+
+        if (detected != _modService.ActiveGame)
+            SwitchToGame(detected, playSound: false);
 
         _lastGameHwnd = gameHwnd;
         RefreshLiveTelemetry(requestFresh: true);
