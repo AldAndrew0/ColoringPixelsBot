@@ -33,9 +33,9 @@ internal sealed class ModCardPanel : Panel
         ModTheme.DrawPixelBevelBox(
             e.Graphics,
             ClientRectangle,
-            BackColor,
+            ModTheme.Surface,
             ModTheme.BevelLight,
             ModTheme.BevelShadow,
-            shadowDepth: 2);
+            shadowDepth: ModTheme.CurrentStyle == UiVisualStyle.Voxel3D ? 3 : 2);
     }
 }

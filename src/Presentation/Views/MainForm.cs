@@ -12,14 +12,15 @@ using PixelBot.Presentation.Tray;
 namespace PixelBot.Presentation.Views;
 
 /// <summary>
-/// View pura MVP del Mod Menu in stile pixel-art Coloring Pixels:
-/// menu a tendina in alto per scegliere il gioco + 2 Mod Menu separati (Coloring Pixels 2D e Coloring Voxels 3D).
+/// View pura MVP del Mod Menu multi-gioco con UI/UX dinamica per gioco:
+/// - Coloring Pixels (2D): Dark Craft Ardesia + Oro Libro, layout pixel-art 2D ("PIXELBOT").
+/// - Coloring Voxels (3D): Isometric Dark Voxel Slate + Ciano Voxel, blocchi 3D estrusi e layout 3D dedicato ("VOXELBOT").
 /// </summary>
 internal sealed class MainForm : Form, IModMenuView
 {
     private const int CS_DROPSHADOW = 0x00020000;
-    private const string GameLabelPixels = "Coloring Pixels (2D)";
-    private const string GameLabelVoxels = "Coloring Voxels (3D)";
+    private const string GameLabelPixels = "Coloring Pixels";
+    private const string GameLabelVoxels = "Coloring Voxels";
 
     private volatile bool _isWindowVisible = true;
     private volatile bool _isRecordingKey;
@@ -27,8 +28,20 @@ internal sealed class MainForm : Form, IModMenuView
     private GameTarget _activeGame = GameTarget.ColoringPixels;
 
     private TrayIconController? _trayController;
+    private Bitmap? _genericAppBmp;
+    private Bitmap? _pixelsPanelBmp;
+    private Bitmap? _voxelsPanelBmp;
 
+    private Panel _headerPanel = null!;
+    private PictureBox _picIcon = null!;
+    private Label _lblTitle = null!;
+    private Label _lblBadge = null!;
+    private ModButton _btnHide = null!;
+    private ModButton _btnClose = null!;
+
+    private Panel _gameBar = null!;
     private DarkDropdown _ddGameSelector = null!;
+    private Panel _tabBar = null!;
     private ModTabButton _tabMod  = null!;
     private ModTabButton _tabKeys = null!;
     private readonly Panel _viewBot  = new();
@@ -91,6 +104,8 @@ internal sealed class MainForm : Form, IModMenuView
         Font = new Font("Consolas", 9f, FontStyle.Regular);
 
         LoadAppIcon();
+        _pixelsPanelBmp = LoadDedicatedPixelsIcon();
+        _voxelsPanelBmp = ModTheme.CreateVoxelPanelIcon(18);
 
         Rectangle workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         Location = new Point(Math.Max(20, workingArea.Right - Width - 20), 24);
@@ -114,6 +129,9 @@ internal sealed class MainForm : Form, IModMenuView
             ViewClosing?.Invoke();
             _trayController?.Dispose();
             _trayController = null;
+            _genericAppBmp?.Dispose();
+            _pixelsPanelBmp?.Dispose();
+            _voxelsPanelBmp?.Dispose();
         };
     }
 
@@ -128,6 +146,25 @@ internal sealed class MainForm : Form, IModMenuView
         {
             try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { }
         }
+        if (Icon != null)
+        {
+            try { _genericAppBmp = new Icon(Icon, 32, 32).ToBitmap(); } catch { }
+        }
+    }
+
+    private static Bitmap LoadDedicatedPixelsIcon()
+    {
+        string pIcon = Path.Combine(AppContext.BaseDirectory, "assets", "PixelsIcon.ico");
+        if (File.Exists(pIcon))
+        {
+            try
+            {
+                using var ic = new Icon(pIcon, 32, 32);
+                return ic.ToBitmap();
+            }
+            catch { }
+        }
+        return ModTheme.CreatePixelsPanelIcon(18);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -137,54 +174,54 @@ internal sealed class MainForm : Form, IModMenuView
             e.Graphics.DrawRectangle(ink, 1, 1, Width - 2, Height - 2);
 
         using (var topBar = new SolidBrush(ModTheme.Accent))
-            e.Graphics.FillRectangle(topBar, 2, 2, Width - 4, 3);
+            e.Graphics.FillRectangle(topBar, 2, 2, Width - 4, ModTheme.CurrentStyle == UiVisualStyle.Voxel3D ? 4 : 3);
     }
 
     private void BuildModMenuUi()
     {
-        // ── 1. HEADER PIXEL-ART DRAGGABILE ────────────────────────────────────
-        var header = new Panel
+        // ── 1. HEADER DINAMICO (PIXELBOT 2D ↔ VOXELBOT 3D) ───────────────────
+        _headerPanel = new Panel
         {
             Location = new Point(2, 5),
             Size = new Size(Width - 4, 42),
             BackColor = ModTheme.Base,
-            Cursor = Cursors.SizeAll
+            Cursor = Cursors.SizeAll,
+            Tag = "base"
         };
-        header.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
-        header.Paint += (_, e) =>
+        _headerPanel.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
+        _headerPanel.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.PixelBorder, 2f);
-            e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+            e.Graphics.DrawLine(pen, 0, _headerPanel.Height - 1, _headerPanel.Width, _headerPanel.Height - 1);
         };
 
-        var picIcon = new PictureBox
+        _picIcon = new PictureBox
         {
             Location = new Point(14, 9),
             Size = new Size(22, 22),
             SizeMode = PictureBoxSizeMode.StretchImage,
             BackColor = Color.Transparent,
+            Image = _genericAppBmp,
             Cursor = Cursors.SizeAll
         };
-        if (Icon != null)
-        {
-            try { picIcon.Image = new Icon(Icon, 32, 32).ToBitmap(); } catch { }
-        }
-        picIcon.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
-        header.Controls.Add(picIcon);
+        _picIcon.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
+        _headerPanel.Controls.Add(_picIcon);
 
-        var lblTitle = new Label
+        _lblTitle = new Label
         {
             Text = "PIXELBOT",
             Font = new Font("Consolas", 11.5f, FontStyle.Bold),
             ForeColor = ModTheme.Text,
+            BackColor = ModTheme.Base,
             Location = new Point(42, 10),
             Size = new Size(86, 22),
-            Cursor = Cursors.SizeAll
+            Cursor = Cursors.SizeAll,
+            Tag = "base_text"
         };
-        lblTitle.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
-        header.Controls.Add(lblTitle);
+        _lblTitle.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
+        _headerPanel.Controls.Add(_lblTitle);
 
-        var lblBadge = new Label
+        _lblBadge = new Label
         {
             Text = "v" + AppMetadata.Version,
             Font = new Font("Consolas", 8f, FontStyle.Bold),
@@ -193,32 +230,34 @@ internal sealed class MainForm : Form, IModMenuView
             TextAlign = ContentAlignment.MiddleCenter,
             Location = new Point(130, 11),
             Size = new Size(56, 19),
-            Cursor = Cursors.SizeAll
+            Cursor = Cursors.SizeAll,
+            Tag = "badge"
         };
-        lblBadge.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
-        header.Controls.Add(lblBadge);
+        _lblBadge.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) Win32Native.DragWindow(Handle); };
+        _headerPanel.Controls.Add(_lblBadge);
 
-        var btnHide = CreateHeaderIconButton("—", new Point(Width - 72, 7));
-        btnHide.Click += (_, _) => HideAppWindow();
-        header.Controls.Add(btnHide);
+        _btnHide = CreateHeaderIconButton("—", new Point(Width - 72, 7));
+        _btnHide.Click += (_, _) => HideAppWindow();
+        _headerPanel.Controls.Add(_btnHide);
 
-        var btnClose = CreateHeaderIconButton("✕", new Point(Width - 39, 7));
-        btnClose.Click += (_, _) => Close();
-        header.Controls.Add(btnClose);
+        _btnClose = CreateHeaderIconButton("✕", new Point(Width - 39, 7));
+        _btnClose.Click += (_, _) => Close();
+        _headerPanel.Controls.Add(_btnClose);
 
-        Controls.Add(header);
+        Controls.Add(_headerPanel);
 
         // ── 2. SELETTORE GIOCO IN ALTO (MENU A TENDINA DEDICATO) ──────────────
-        var gameBar = new Panel
+        _gameBar = new Panel
         {
             Location = new Point(2, 47),
             Size = new Size(Width - 4, 40),
-            BackColor = ModTheme.Base
+            BackColor = ModTheme.Base,
+            Tag = "base"
         };
-        gameBar.Paint += (_, e) =>
+        _gameBar.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.PixelBorder, 2f);
-            e.Graphics.DrawLine(pen, 0, gameBar.Height - 1, gameBar.Width, gameBar.Height - 1);
+            e.Graphics.DrawLine(pen, 0, _gameBar.Height - 1, _gameBar.Width, _gameBar.Height - 1);
         };
 
         var lblGame = new Label
@@ -228,9 +267,10 @@ internal sealed class MainForm : Form, IModMenuView
             ForeColor = ModTheme.Accent,
             BackColor = ModTheme.Base,
             Location = new Point(14, 12),
-            Size = new Size(46, 16)
+            Size = new Size(46, 16),
+            Tag = "section"
         };
-        gameBar.Controls.Add(lblGame);
+        _gameBar.Controls.Add(lblGame);
 
         _ddGameSelector = new DarkDropdown(new[] { GameLabelPixels, GameLabelVoxels }, GameLabelPixels)
         {
@@ -244,20 +284,21 @@ internal sealed class MainForm : Form, IModMenuView
                 : GameTarget.ColoringPixels;
             GameSelected?.Invoke(target);
         };
-        gameBar.Controls.Add(_ddGameSelector);
-        Controls.Add(gameBar);
+        _gameBar.Controls.Add(_ddGameSelector);
+        Controls.Add(_gameBar);
 
-        // ── 3. TAB BAR PIXEL-ART ──────────────────────────────────────────────
-        var tabBar = new Panel
+        // ── 3. TAB BAR ────────────────────────────────────────────────────────
+        _tabBar = new Panel
         {
             Location = new Point(2, 87),
             Size = new Size(Width - 4, 34),
-            BackColor = ModTheme.Base
+            BackColor = ModTheme.Base,
+            Tag = "base"
         };
-        tabBar.Paint += (_, e) =>
+        _tabBar.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.PixelBorder, 2f);
-            e.Graphics.DrawLine(pen, 0, tabBar.Height - 1, tabBar.Width, tabBar.Height - 1);
+            e.Graphics.DrawLine(pen, 0, _tabBar.Height - 1, _tabBar.Width, _tabBar.Height - 1);
         };
 
         int halfW = (Width - 4) / 2;
@@ -275,30 +316,18 @@ internal sealed class MainForm : Form, IModMenuView
         };
         _tabKeys.Click += (_, _) => SwitchView(showBot: false);
 
-        tabBar.Controls.Add(_tabMod);
-        tabBar.Controls.Add(_tabKeys);
-        Controls.Add(tabBar);
+        _tabBar.Controls.Add(_tabMod);
+        _tabBar.Controls.Add(_tabKeys);
+        Controls.Add(_tabBar);
 
-        // ── 4. VISTA 1: CONTENITORE DEI 2 MOD MENU SEPARATI ───────────────────
+        // ── 4. VISTA 1: 2 MOD MENU SEPARATI CON UX PROPRIA ────────────────────
         _viewBot.Location = new Point(16, 131);
         _viewBot.Size = new Size(304, 426);
         _viewBot.BackColor = ModTheme.Base;
+        _viewBot.Tag = "base";
 
-        _pixelsPanel = BuildGamePanel(
-            is3D: false,
-            cap1: "GRIGLIA", cap2: "COLORI", cap3: "PIXEL",
-            focusLabel: "◎ TROVA PIXEL",
-            modHeader: "MOD PIXELS (2D)",
-            defaultStatus: "Apri Coloring Pixels",
-            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Diwali", "Pasqua", "Founders" });
-
-        _voxelsPanel = BuildGamePanel(
-            is3D: true,
-            cap1: "LAYER", cap2: "COLORI", cap3: "VOXEL",
-            focusLabel: "◎ TROVA VOXEL",
-            modHeader: "MOD VOXELS (3D)",
-            defaultStatus: "Apri Coloring Voxels",
-            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Pasqua", "Founders" });
+        _pixelsPanel = BuildPixels2DPanel();
+        _voxelsPanel = BuildVoxels3DPanel();
 
         _pixelsPanel.Root.Visible = true;
         _voxelsPanel.Root.Visible = false;
@@ -312,6 +341,7 @@ internal sealed class MainForm : Form, IModMenuView
         _viewKeys.Size = new Size(304, 426);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
+        _viewKeys.Tag = "base";
 
         _viewKeys.Controls.Add(CreateSectionHeader("SCORCIATOIE", new Point(2, 0)));
 
@@ -340,7 +370,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         Controls.Add(_viewKeys);
 
-        // ── 6. FOOTER PIXEL-ART ───────────────────────────────────────────────
+        // ── 6. FOOTER ─────────────────────────────────────────────────────────
         _progressBar.Location = new Point(16, 564);
         _progressBar.Size = new Size(304, 10);
         Controls.Add(_progressBar);
@@ -351,27 +381,25 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
         _lblProgress.Location = new Point(16, 578);
         _lblProgress.Size = new Size(304, 18);
+        _lblProgress.Tag = "base_muted";
         Controls.Add(_lblProgress);
     }
 
-    private GameModMenuPanel BuildGamePanel(
-        bool is3D,
-        string cap1, string cap2, string cap3,
-        string focusLabel,
-        string modHeader,
-        string defaultStatus,
-        string[] seasonalOptions)
+    /// <summary>
+    /// Mod Menu 1: Coloring Pixels — Dark Craft + Oro Libro, con blocco azioni AVVIA + COLORE affiancati.
+    /// </summary>
+    private GameModMenuPanel BuildPixels2DPanel()
     {
-        var panel = new GameModMenuPanel();
+        var panel = new GameModMenuPanel { Is3D = false };
         panel.Root.Location = new Point(0, 0);
         panel.Root.Size = new Size(304, 426);
         panel.Root.BackColor = ModTheme.Base;
+        panel.Root.Tag = "base";
 
-        // A. Telemetria Live
         var telemetryBar = new ModCardPanel
         {
             Location = new Point(0, 0),
-            Size = new Size(304, 48)
+            Size = new Size(304, 50)
         };
         telemetryBar.Paint += (_, e) =>
         {
@@ -380,38 +408,133 @@ internal sealed class MainForm : Form, IModMenuView
             e.Graphics.DrawLine(pen, 203, 10, 203, 38);
         };
 
-        AddTelemetryColumn(telemetryBar, cap1, panel.Val1, x: 4,   w: 94);
-        AddTelemetryColumn(telemetryBar, cap2, panel.Val2, x: 105, w: 94);
-        AddTelemetryColumn(telemetryBar, cap3, panel.Val3, x: 207, w: 93);
+        AddTelemetryColumn(telemetryBar, "GRIGLIA", panel.Val1, x: 4,   w: 94, accentValue: true);
+        AddTelemetryColumn(telemetryBar, "COLORI",  panel.Val2, x: 105, w: 94, accentValue: false);
+        AddTelemetryColumn(telemetryBar, "PIXEL",   panel.Val3, x: 207, w: 93, accentValue: false);
         panel.Root.Controls.Add(telemetryBar);
 
-        // B. Pulsanti Azione Principali
         panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
         {
-            Location = new Point(0, 56),
-            Size = new Size(304, 42)
+            Location = new Point(0, 58),
+            Size = new Size(192, 44)
         };
         panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
         panel.Root.Controls.Add(panel.BtnStart);
 
         panel.BtnCompleteColor = new ModButton("⚡ COLORE", primary: false)
         {
-            Location = new Point(0, 105),
-            Size = new Size(148, 34)
+            Location = new Point(198, 58),
+            Size = new Size(106, 44)
         };
         panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
         panel.Root.Controls.Add(panel.BtnCompleteColor);
 
-        panel.BtnFocusMissing = new ModButton(focusLabel, primary: false)
+        panel.BtnFocusMissing = new ModButton("◎  TROVA PIXEL", primary: false)
         {
-            Location = new Point(156, 105),
-            Size = new Size(148, 34)
+            Location = new Point(0, 108),
+            Size = new Size(304, 32)
         };
         panel.BtnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
         panel.Root.Controls.Add(panel.BtnFocusMissing);
 
-        // C. Mod In-Game dedicate
-        panel.Root.Controls.Add(CreateSectionHeader(modHeader, new Point(2, 148)));
+        BuildCommonModAndStatusCards(
+            panel,
+            panelIcon: _pixelsPanelBmp,
+            modHeader: "MOD PIXELS",
+            statusHeader: "STATO LIVE",
+            defaultStatus: "Apri Coloring Pixels",
+            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Diwali", "Pasqua", "Founders" });
+
+        return panel;
+    }
+
+    /// <summary>
+    /// Mod Menu 2: Coloring Voxels — Pietra Grafite + Smeraldo Voxel a blocchi estrusi.
+    /// </summary>
+    private GameModMenuPanel BuildVoxels3DPanel()
+    {
+        var panel = new GameModMenuPanel { Is3D = true };
+        panel.Root.Location = new Point(0, 0);
+        panel.Root.Size = new Size(304, 426);
+        panel.Root.BackColor = ModTheme.Base;
+        panel.Root.Tag = "base";
+
+        var telemetryBar = new ModCardPanel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(304, 50)
+        };
+        telemetryBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 104, 10, 104, 38);
+            e.Graphics.DrawLine(pen, 204, 10, 204, 38);
+        };
+
+        AddTelemetryColumn(telemetryBar, "LAYER",  panel.Val1, x: 4,   w: 98, accentValue: true);
+        AddTelemetryColumn(telemetryBar, "COLORI", panel.Val2, x: 108, w: 92, accentValue: false);
+        AddTelemetryColumn(telemetryBar, "VOXEL",  panel.Val3, x: 208, w: 92, accentValue: false);
+        panel.Root.Controls.Add(telemetryBar);
+
+        panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
+        {
+            Location = new Point(0, 58),
+            Size = new Size(192, 44)
+        };
+        panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnStart);
+
+        panel.BtnCompleteColor = new ModButton("⚡ COLORE", primary: false)
+        {
+            Location = new Point(198, 58),
+            Size = new Size(106, 44)
+        };
+        panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnCompleteColor);
+
+        panel.BtnFocusMissing = new ModButton("◎  TROVA VOXEL", primary: false)
+        {
+            Location = new Point(0, 108),
+            Size = new Size(304, 32)
+        };
+        panel.BtnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
+        panel.Root.Controls.Add(panel.BtnFocusMissing);
+
+        BuildCommonModAndStatusCards(
+            panel,
+            panelIcon: _voxelsPanelBmp,
+            modHeader: "MOD VOXELS",
+            statusHeader: "STATO LIVE",
+            defaultStatus: "Apri Coloring Voxels",
+            seasonalOptions: new[] { "Auto", "Nessuno", "Halloween", "Natale", "S. Valentino", "S. Patrizio", "Pasqua", "Founders" });
+
+        return panel;
+    }
+
+    private void BuildCommonModAndStatusCards(
+        GameModMenuPanel panel,
+        Bitmap? panelIcon,
+        string modHeader,
+        string statusHeader,
+        string defaultStatus,
+        string[] seasonalOptions)
+    {
+        if (panelIcon != null)
+        {
+            panel.Root.Controls.Add(new PictureBox
+            {
+                Location = new Point(2, 145),
+                Size = new Size(18, 18),
+                SizeMode = PictureBoxSizeMode.StretchImage,
+                BackColor = Color.Transparent,
+                Image = panelIcon
+            });
+            panel.Root.Controls.Add(CreateSectionHeader(modHeader, new Point(25, 147)));
+        }
+        else
+        {
+            panel.Root.Controls.Add(CreateSectionHeader(modHeader, new Point(2, 148)));
+        }
 
         var modCard = new ModCardPanel
         {
@@ -450,7 +573,8 @@ internal sealed class MainForm : Form, IModMenuView
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
             Location = new Point(14, 88),
-            Size = new Size(144, 20)
+            Size = new Size(144, 20),
+            Tag = "surface_muted"
         });
 
         panel.DdHighlightStyle = new DarkDropdown(new[] { "Grigio", "Ciano", "Giallo", "Anteprima" }, "Grigio")
@@ -472,7 +596,8 @@ internal sealed class MainForm : Form, IModMenuView
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
             Location = new Point(14, 128),
-            Size = new Size(120, 20)
+            Size = new Size(120, 20),
+            Tag = "surface_muted"
         });
 
         panel.DdBrushSize = new DarkDropdown(new[] { "1×1", "3×3", "5×5" }, "1×1")
@@ -494,7 +619,8 @@ internal sealed class MainForm : Form, IModMenuView
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
             Location = new Point(14, 168),
-            Size = new Size(120, 20)
+            Size = new Size(120, 20),
+            Tag = "surface_muted"
         });
 
         panel.DdSeasonal = new DarkDropdown(seasonalOptions, "Auto")
@@ -511,7 +637,7 @@ internal sealed class MainForm : Form, IModMenuView
                 "Natale"       => 2,
                 "S. Valentino" => 3,
                 "S. Patrizio"  => 4,
-                "Diwali"       => is3D ? -1 : 5,
+                "Diwali"       => panel.Is3D ? -1 : 5,
                 "Pasqua"       => 6,
                 "Founders"     => 7,
                 _              => -1
@@ -522,8 +648,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         panel.Root.Controls.Add(modCard);
 
-        // D. Card Stato Live compatta
-        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 371)));
+        panel.Root.Controls.Add(CreateSectionHeader(statusHeader, new Point(2, 371)));
 
         var statusCard = new ModCardPanel
         {
@@ -531,12 +656,13 @@ internal sealed class MainForm : Form, IModMenuView
             Size = new Size(304, 36)
         };
 
-        panel.StatusDot.Text = "●";
+        panel.StatusDot.Text = panel.Is3D ? "◆" : "●";
         panel.StatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         panel.StatusDot.ForeColor = ModTheme.TextMuted;
         panel.StatusDot.BackColor = ModTheme.Surface;
         panel.StatusDot.Location = new Point(12, 10);
         panel.StatusDot.Size = new Size(14, 16);
+        panel.StatusDot.Tag = "status_dot";
         statusCard.Controls.Add(panel.StatusDot);
 
         panel.StatusText.Text = defaultStatus;
@@ -545,10 +671,117 @@ internal sealed class MainForm : Form, IModMenuView
         panel.StatusText.BackColor = ModTheme.Surface;
         panel.StatusText.Location = new Point(28, 10);
         panel.StatusText.Size = new Size(262, 16);
+        panel.StatusText.Tag = "surface_text";
         statusCard.Controls.Add(panel.StatusText);
 
         panel.Root.Controls.Add(statusCard);
-        return panel;
+    }
+
+    private void ApplyCurrentThemeToUi()
+    {
+        SuspendLayout();
+        try
+        {
+            BackColor = ModTheme.Base;
+            ForeColor = ModTheme.Text;
+
+            // Header mantiene sempre l'icona generica del Mod Menu; le icone dedicate vivono dentro i singoli Mod Menu
+            _lblTitle.Text = "PIXELBOT";
+            _picIcon.Image = _genericAppBmp;
+
+            _btnHide.CustomFill  = ModTheme.Surface;
+            _btnHide.CustomHover = ModTheme.SurfaceHover;
+            _btnHide.CustomText  = ModTheme.Text;
+            _btnClose.CustomFill  = ModTheme.Surface;
+            _btnClose.CustomHover = ModTheme.SurfaceHover;
+            _btnClose.CustomText  = ModTheme.Text;
+
+            ApplyThemeRecursive(this);
+        }
+        finally
+        {
+            ResumeLayout(true);
+            Invalidate(true);
+        }
+    }
+
+    private static void ApplyThemeRecursive(Control parent)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            if (c is DarkDropdown dd)
+            {
+                dd.RefreshTheme();
+            }
+            else if (c is ModCardPanel card)
+            {
+                card.BackColor = ModTheme.Surface;
+                card.Invalidate();
+            }
+            else if (c is ModToggleRow row)
+            {
+                row.BackColor = ModTheme.Surface;
+                row.ForeColor = ModTheme.Text;
+                row.Invalidate();
+            }
+            else if (c is ModTabButton tab)
+            {
+                tab.BackColor = ModTheme.Base;
+                tab.Invalidate();
+            }
+            else if (c is ModProgressBar bar)
+            {
+                bar.BackColor = ModTheme.Base;
+                bar.Invalidate();
+            }
+            else if (c is ModButton btn)
+            {
+                btn.Invalidate();
+            }
+            else if (c.Tag is string tag)
+            {
+                switch (tag)
+                {
+                    case "base":
+                        c.BackColor = ModTheme.Base;
+                        break;
+                    case "base_text":
+                        c.BackColor = ModTheme.Base;
+                        c.ForeColor = ModTheme.Text;
+                        break;
+                    case "base_muted":
+                        c.BackColor = ModTheme.Base;
+                        c.ForeColor = ModTheme.TextMuted;
+                        break;
+                    case "section":
+                        c.BackColor = ModTheme.Base;
+                        c.ForeColor = ModTheme.Accent;
+                        break;
+                    case "badge":
+                        c.BackColor = ModTheme.Accent;
+                        c.ForeColor = ModTheme.TextOnAccent;
+                        break;
+                    case "surface_text":
+                        c.BackColor = ModTheme.Surface;
+                        c.ForeColor = ModTheme.Text;
+                        break;
+                    case "surface_muted":
+                        c.BackColor = ModTheme.Surface;
+                        c.ForeColor = ModTheme.TextMuted;
+                        break;
+                    case "surface_accent":
+                        c.BackColor = ModTheme.Surface;
+                        c.ForeColor = ModTheme.Accent;
+                        break;
+                    case "status_dot":
+                        c.BackColor = ModTheme.Surface;
+                        break;
+                }
+            }
+
+            if (c.HasChildren)
+                ApplyThemeRecursive(c);
+        }
     }
 
     private static Label CreateSectionHeader(string text, Point loc) => new()
@@ -558,7 +791,8 @@ internal sealed class MainForm : Form, IModMenuView
         ForeColor = ModTheme.Accent,
         BackColor = ModTheme.Base,
         Location = loc,
-        Size = new Size(260, 15)
+        Size = new Size(260, 15),
+        Tag = "section"
     };
 
     private static ModButton CreateHeaderIconButton(string text, Point loc) => new(text, primary: false)
@@ -571,7 +805,7 @@ internal sealed class MainForm : Form, IModMenuView
         CustomText = ModTheme.Text
     };
 
-    private static void AddTelemetryColumn(Panel parent, string caption, Label valLabel, int x, int w)
+    private static void AddTelemetryColumn(Panel parent, string caption, Label valLabel, int x, int w, bool accentValue)
     {
         parent.Controls.Add(new Label
         {
@@ -581,16 +815,18 @@ internal sealed class MainForm : Form, IModMenuView
             BackColor = ModTheme.Surface,
             TextAlign = ContentAlignment.MiddleCenter,
             Location = new Point(x, 6),
-            Size = new Size(w, 14)
+            Size = new Size(w, 14),
+            Tag = "surface_muted"
         });
 
         valLabel.Text = "—";
         valLabel.Font = new Font("Consolas", 10f, FontStyle.Bold);
-        valLabel.ForeColor = ModTheme.Text;
+        valLabel.ForeColor = accentValue ? ModTheme.Accent : ModTheme.Text;
         valLabel.BackColor = ModTheme.Surface;
         valLabel.TextAlign = ContentAlignment.MiddleCenter;
         valLabel.Location = new Point(x, 21);
         valLabel.Size = new Size(w, 20);
+        valLabel.Tag = accentValue ? "surface_accent" : "surface_text";
         parent.Controls.Add(valLabel);
     }
 
@@ -604,7 +840,8 @@ internal sealed class MainForm : Form, IModMenuView
             ForeColor = ModTheme.Text,
             BackColor = ModTheme.Surface,
             Location = new Point(14, y + 14),
-            Size = new Size(162, 18)
+            Size = new Size(162, 18),
+            Tag = "surface_text"
         });
 
         var keyBtn = new ModButton(initialKey, primary: false)
@@ -685,10 +922,14 @@ internal sealed class MainForm : Form, IModMenuView
     public void SetActiveGame(GameTarget target)
     {
         _activeGame = target;
+        ModTheme.ApplyGameTheme(target);
+
         bool isVoxels = target == GameTarget.ColoringVoxels;
         _ddGameSelector.SelectedItem = isVoxels ? GameLabelVoxels : GameLabelPixels;
         _pixelsPanel.Root.Visible = !isVoxels;
         _voxelsPanel.Root.Visible = isVoxels;
+
+        ApplyCurrentThemeToUi();
     }
 
     public void SetModStates(ModStates states)
@@ -791,6 +1032,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     private sealed class GameModMenuPanel
     {
+        public bool Is3D { get; init; }
         public Panel Root { get; } = new();
         public Label Val1 { get; } = new();
         public Label Val2 { get; } = new();

@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.6.1] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.1.md)
+
+### Added & Changed
+- **UI/UX Dinamica per Gioco, Stile 3D *Coloring Voxels* & Icona Generica (`ModTheme.cs`, `Presentation/Controls/*`, `MainForm.cs`, `assets/PixelBot.ico`)**:
+  - Nuova icona generica multi-gioco (4 quadranti craft + fulmine mod) fissa nell'header dell'app e icone dedicate (Griglia 2D / Cubo 3D isometrico) posizionate dentro i rispettivi Mod Menu.
+  - Cambiando il gioco dal selettore **`GIOCO`** in alto, l'intera UI/UX cambia istantaneamente tra stile 2D Dark Craft + Oro Libro (*Coloring Pixels*) e stile 3D **Pietra Grafite + Smeraldo Voxel** (*Coloring Voxels*) con blocchi estrusi 3D, toggle con mini-cubi, barra avanzamento a blocchi segmentati e layout azioni 3D dedicato.
+
+---
+
 ## [26.6.0] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.0.md)
 
 ### Added & Changed

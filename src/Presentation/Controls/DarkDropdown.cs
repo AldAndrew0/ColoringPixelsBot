@@ -80,6 +80,7 @@ internal sealed class DarkDropdown : Control
         {
             if (e.Button == MouseButtons.Left)
             {
+                RefreshTheme();
                 foreach (ToolStripItem tsi in _menu.Items)
                     tsi.AutoSize = false;
                 int itemWidth = Math.Max(104, Width - 2);
@@ -89,6 +90,19 @@ internal sealed class DarkDropdown : Control
                 _menu.Show(this, new Point(0, Height + 2));
             }
         };
+    }
+
+    public void RefreshTheme()
+    {
+        _menu.BackColor = ModTheme.Surface;
+        _menu.ForeColor = ModTheme.Text;
+        _menu.Renderer  = new ModMenuRenderer();
+        foreach (ToolStripItem tsi in _menu.Items)
+        {
+            tsi.BackColor = ModTheme.Surface;
+            tsi.ForeColor = ModTheme.Text;
+        }
+        Invalidate();
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)

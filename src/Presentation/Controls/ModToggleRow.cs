@@ -50,18 +50,26 @@ internal sealed class ModToggleRow : Control
     {
         Graphics g = e.Graphics;
 
-        using (var bg = new SolidBrush(_hovered ? ModTheme.SurfaceHover : BackColor))
+        using (var bg = new SolidBrush(_hovered ? ModTheme.SurfaceHover : ModTheme.Surface))
             g.FillRectangle(bg, 0, 0, Width, Height);
 
-        // Barra pixel oro a sinistra quando attivo
-        if (_checked)
+        // Indicatore stato a sinistra: cubo 3D isometrico in Voxel3D, barra pixel in Pixel2D
+        if (ModTheme.CurrentStyle == UiVisualStyle.Voxel3D)
+        {
+            if (_checked)
+                ModTheme.DrawMiniVoxelCube(g, 7, (Height - 12) / 2, 12, ModTheme.AccentLight, ModTheme.Accent, ModTheme.AccentShadow);
+            else
+                ModTheme.DrawMiniVoxelCube(g, 7, (Height - 12) / 2, 12, ModTheme.BevelLight, ModTheme.SurfaceHover, ModTheme.BevelShadow);
+        }
+        else if (_checked)
         {
             using var bar = new SolidBrush(ModTheme.Accent);
             g.FillRectangle(bar, 2, 7, 4, Height - 14);
         }
 
         // Etichetta voce
-        Rectangle textRect = new Rectangle(14, 0, Width - 82, Height);
+        int textX = ModTheme.CurrentStyle == UiVisualStyle.Voxel3D ? 25 : 14;
+        Rectangle textRect = new Rectangle(textX, 0, Width - 82 - (textX - 14), Height);
         TextRenderer.DrawText(
             g,
             Text,
