@@ -20,20 +20,18 @@ internal sealed class IniConfigStore : IConfigStore
     {
         var settings = new AppSettings();
         string hkLayoutVersion = ReadIni("Hotkeys", "LayoutVersion", "1");
-        if (hkLayoutVersion != "3")
+        if (hkLayoutVersion != "3" && hkLayoutVersion != "4")
         {
-            settings.HK_Auto      = "F1";
-            settings.HK_Reset     = "F2";
             settings.HK_Start     = @"\";
             settings.HK_ToggleGui = "N";
             SaveAll(settings);
         }
         else
         {
-            settings.HK_Auto      = ReadIni("Hotkeys", "AutoCalib", "F1");
-            settings.HK_Reset     = ReadIni("Hotkeys", "Reset",     "F2");
             settings.HK_Start     = ReadIni("Hotkeys", "Start",     @"\");
             settings.HK_ToggleGui = ReadIni("Hotkeys", "ToggleGui", "N");
+            if (hkLayoutVersion != "4")
+                SaveAll(settings);
         }
 
         return settings;
@@ -41,9 +39,7 @@ internal sealed class IniConfigStore : IConfigStore
 
     public void SaveAll(AppSettings settings)
     {
-        WriteIni("Hotkeys", "LayoutVersion", "3");
-        WriteIni("Hotkeys", "AutoCalib",     settings.HK_Auto.Trim().ToUpperInvariant());
-        WriteIni("Hotkeys", "Reset",         settings.HK_Reset.Trim().ToUpperInvariant());
+        WriteIni("Hotkeys", "LayoutVersion", "4");
         WriteIni("Hotkeys", "Start",         settings.HK_Start.Trim().ToUpperInvariant());
         WriteIni("Hotkeys", "ToggleGui",     settings.HK_ToggleGui.Trim().ToUpperInvariant());
     }

@@ -11,21 +11,17 @@ internal enum HotkeyAction
 {
     EmergencyStop,
     ToggleVisibility,
-    ToggleStartStop,
-    AutoCalibrate,
-    ResetCalibration
+    ToggleStartStop
 }
 
 /// <summary>
 /// Hook tastiera globale WH_KEYBOARD_LL contesto-sicuro:
-/// intercetta e consuma i tasti solo quando Coloring Pixels o PixelBot sono in primo piano,
-/// rispettando il blocco da finestra nascosta (F1/F2 disattivati).
+/// gestisce solo i 2 tasti rapidi (Avvia/Ferma e Mostra/Nascondi) + ESC di emergenza.
 /// </summary>
 internal sealed class GlobalKeyboardHook : IDisposable
 {
     private readonly IInputService _input;
     private readonly Func<bool> _canProcess;
-    private readonly Func<bool> _isWindowVisible;
     private readonly Func<bool> _isBotRunning;
     private readonly Func<IntPtr> _getBotHandle;
     private readonly Func<IntPtr> _getCachedGameHwnd;
@@ -37,13 +33,10 @@ internal sealed class GlobalKeyboardHook : IDisposable
 
     private volatile int _vkStart  = (int)Keys.Oem5;
     private volatile int _vkToggle = (int)Keys.N;
-    private volatile int _vkAuto   = (int)Keys.F1;
-    private volatile int _vkReset  = (int)Keys.F2;
 
     public GlobalKeyboardHook(
         IInputService input,
         Func<bool> canProcess,
-        Func<bool> isWindowVisible,
         Func<bool> isBotRunning,
         Func<IntPtr> getBotHandle,
         Func<IntPtr> getCachedGameHwnd,
@@ -51,7 +44,6 @@ internal sealed class GlobalKeyboardHook : IDisposable
     {
         _input = input;
         _canProcess = canProcess;
-        _isWindowVisible = isWindowVisible;
         _isBotRunning = isBotRunning;
         _getBotHandle = getBotHandle;
         _getCachedGameHwnd = getCachedGameHwnd;
@@ -62,8 +54,6 @@ internal sealed class GlobalKeyboardHook : IDisposable
     {
         _vkStart  = (int)AppSettings.ParseKey(settings.HK_Start,     Keys.Oem5);
         _vkToggle = (int)AppSettings.ParseKey(settings.HK_ToggleGui, Keys.N);
-        _vkAuto   = (int)AppSettings.ParseKey(settings.HK_Auto,      Keys.F1);
-        _vkReset  = (int)AppSettings.ParseKey(settings.HK_Reset,     Keys.F2);
     }
 
     public void Install()
@@ -113,8 +103,6 @@ internal sealed class GlobalKeyboardHook : IDisposable
             bool isEsc    = (vk == (int)Keys.Escape);
             bool isToggle = (vk == _vkToggle);
             bool isStart  = (vk == _vkStart) || (_vkStart == (int)Keys.Oem5 && vk == (int)Keys.OemBackslash);
-            bool isAuto   = (vk == _vkAuto);
-            bool isReset  = (vk == _vkReset);
 
             if (isEsc && _isBotRunning())
             {
@@ -122,7 +110,7 @@ internal sealed class GlobalKeyboardHook : IDisposable
                 return (IntPtr)1;
             }
 
-            if (isToggle || isStart || isAuto || isReset)
+            if (isToggle || isStart)
             {
                 IntPtr fg = _input.GetForegroundWindow();
                 bool isGameOrBot = (fg == _getBotHandle()) || _input.IsColoringPixelsWindow(fg, _getCachedGameHwnd());
@@ -143,26 +131,6 @@ internal sealed class GlobalKeyboardHook : IDisposable
                     {
                         _lastHotkeyTick = now;
                         _onHotkey(HotkeyAction.ToggleStartStop);
-                    }
-                    return (IntPtr)1;
-                }
-
-                if (_isWindowVisible() && isGameOrBot && isAuto)
-                {
-                    if (now - _lastHotkeyTick > 140)
-                    {
-                        _lastHotkeyTick = now;
-                        _onHotkey(HotkeyAction.AutoCalibrate);
-                    }
-                    return (IntPtr)1;
-                }
-
-                if (_isWindowVisible() && isGameOrBot && isReset)
-                {
-                    if (now - _lastHotkeyTick > 140)
-                    {
-                        _lastHotkeyTick = now;
-                        _onHotkey(HotkeyAction.ResetCalibration);
                     }
                     return (IntPtr)1;
                 }

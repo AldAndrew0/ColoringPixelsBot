@@ -8,6 +8,14 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.5.5] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.5.md)
+
+### Changed & Removed
+- **Calibrazione 100% Automatica senza Auto-Hide (`ModMenuPresenter.cs`, `TargetedBotEngine.cs`, `MainForm.cs`)**: rimossi i pulsanti `CALIBRA` e `RESET` e l'auto-hide della finestra durante la calibrazione; la telemetria e il livello attivo si aggiornano continuamente in autonomia (`500 ms`) e allo start del bot.
+- **Solo 2 Tasti Rapidi (`AppSettings.cs`, `IniConfigStore.cs`, `GlobalKeyboardHook.cs`, `MainForm.cs`)**: eliminati gli hotkey `F1` e `F2`; restano solo **`\`** (`Avvia / Ferma`) e **`N`** (`Mostra / Nascondi`), più **`ESC`** per lo stop di emergenza.
+
+---
+
 ## [26.5.4] - 2026-12-02 — [Scheda Completa](docs/releases/v26.5.4.md)
 
 ### Added, Changed & Removed

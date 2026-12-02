@@ -21,8 +21,6 @@ internal interface IModMenuView
     event Action<int>? SeasonalOverrideChanged;
     event Action? FocusMissingPixelRequested;
     event Action? CompleteActiveColorRequested;
-    event Action? AutoCalibrateRequested;
-    event Action? ResetCalibrationRequested;
     event Action? StartStopRequested;
     event Action? SaveHotkeysRequested;
     event Action? ToggleVisibilityRequested;

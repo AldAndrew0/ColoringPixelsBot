@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Globalization;
-using System.Threading;
 using PixelBot.Core.Interfaces;
 using PixelBot.Core.Models;
 using PixelBot.Infrastructure.Platform;
@@ -54,14 +53,13 @@ internal sealed class ModMenuPresenter : IDisposable
         _keyboardHook = new GlobalKeyboardHook(
             input: _input,
             canProcess: () => !_view.IsRecordingKey && !_isClosing,
-            isWindowVisible: () => _view.IsWindowVisible,
             isBotRunning: () => _bot.IsRunning,
             getBotHandle: () => _view.WindowHandle,
             getCachedGameHwnd: () => _lastGameHwnd,
             onHotkey: HandleHotkey);
         _keyboardHook.UpdateBindings(_settings);
 
-        _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 600 };
+        _liveSyncTimer = new System.Windows.Forms.Timer { Interval = 500 };
         _liveSyncTimer.Tick += (_, _) => OnLiveSyncTick();
 
         WireEvents();
@@ -79,8 +77,6 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.SeasonalOverrideChanged      += OnSeasonalOverrideChanged;
         _view.FocusMissingPixelRequested   += OnFocusMissingPixel;
         _view.CompleteActiveColorRequested += OnCompleteActiveColor;
-        _view.AutoCalibrateRequested       += () => RunAutoCalibrate(hideWindow: true);
-        _view.ResetCalibrationRequested    += OnResetCalibration;
         _view.StartStopRequested           += OnToggleStartStop;
         _view.SaveHotkeysRequested         += OnSaveHotkeys;
         _view.ToggleVisibilityRequested    += OnToggleVisibility;
@@ -138,12 +134,6 @@ internal sealed class ModMenuPresenter : IDisposable
                 case HotkeyAction.ToggleStartStop:
                     OnToggleStartStop();
                     break;
-                case HotkeyAction.AutoCalibrate:
-                    RunAutoCalibrate(hideWindow: true);
-                    break;
-                case HotkeyAction.ResetCalibration:
-                    OnResetCalibration();
-                    break;
             }
         });
     }
@@ -165,22 +155,37 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private bool RefreshLiveTelemetry(bool requestFresh)
     {
+        IntPtr gameHwnd = _input.FindGameWindow();
+        if (gameHwnd == IntPtr.Zero)
+        {
+            _lastState = null;
+            _lastGameHwnd = IntPtr.Zero;
+            _view.SetTelemetry("—", "—", "—");
+            _view.SetCalibrationStatus("Apri Coloring Pixels", isReady: false);
+            return false;
+        }
+
+        _lastGameHwnd = gameHwnd;
+
         LiveGameState? state;
         bool ok = requestFresh
-            ? _modService.RequestAndReadLiveState(out state, timeoutMs: 200)
+            ? _modService.RequestAndReadLiveState(out state, timeoutMs: 120)
             : _modService.TryReadLiveGameState(out state);
 
         if (!ok || state == null)
+        {
+            _lastState = null;
+            _view.SetTelemetry("—", "—", "—");
+            _view.SetCalibrationStatus("Apri un disegno nel gioco", isReady: false);
             return false;
+        }
 
         _lastState = state;
         string gridText   = $"{state.Cols}×{state.Rows}";
         string colorsText = $"{state.RemainingColors}/{state.TotalColors}";
 
-        IntPtr gameHwnd = _input.FindGameWindow();
-        if (gameHwnd != IntPtr.Zero && _input.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
+        if (_input.TryGetClientScreenRect(gameHwnd, out Rectangle clientRect))
         {
-            _lastGameHwnd = gameHwnd;
             double pw = state.GetPixelSquareWidth(clientRect);
             _view.SetTelemetry(gridText, colorsText, $"{pw.ToString("0.0", CultureInfo.InvariantCulture)}px");
             string status = state.SelectedColorId > 0
@@ -286,50 +291,6 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.ShowModMenuTab();
     }
 
-    private void OnResetCalibration()
-    {
-        if (_bot.IsRunning || !_view.IsWindowVisible)
-            return;
-
-        _lastState = null;
-        _view.SetTelemetry("—", "—", "—");
-        _view.SetCalibrationStatus("Calibrazione resettata", isReady: false);
-        _sound.PlayClick();
-    }
-
-    private bool RunAutoCalibrate(bool hideWindow)
-    {
-        if (_bot.IsRunning)
-            return false;
-
-        IntPtr gameHwnd = _input.FindGameWindow();
-        if (gameHwnd == IntPtr.Zero)
-        {
-            _sound.PlayStop();
-            _view.SetCalibrationStatus("Coloring Pixels non aperto", isReady: false);
-            _view.ShowAppWindow();
-            return false;
-        }
-
-        _lastGameHwnd = gameHwnd;
-        _input.ActivateWindow(gameHwnd);
-        if (hideWindow && _view.IsWindowVisible)
-            _view.HideAppWindow();
-
-        Thread.Sleep(70);
-
-        if (!RefreshLiveTelemetry(requestFresh: true) || _lastState == null)
-        {
-            _sound.PlayStop();
-            _view.SetCalibrationStatus("Apri un disegno nel gioco", isReady: false);
-            _view.ShowAppWindow();
-            return false;
-        }
-
-        _sound.PlayReady();
-        return true;
-    }
-
     private void OnCompleteActiveColor()
     {
         if (_bot.IsRunning)
@@ -344,6 +305,7 @@ internal sealed class ModMenuPresenter : IDisposable
         }
 
         _lastGameHwnd = gameHwnd;
+        RefreshLiveTelemetry(requestFresh: true);
         _view.SetRunningState(true);
         _bot.Start(activeColorOnly: true);
     }
@@ -374,6 +336,7 @@ internal sealed class ModMenuPresenter : IDisposable
         }
 
         _lastGameHwnd = gameHwnd;
+        RefreshLiveTelemetry(requestFresh: true);
         _view.SetRunningState(true);
         _bot.Start(activeColorOnly: false);
     }

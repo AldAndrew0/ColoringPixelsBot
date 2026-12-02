@@ -5,14 +5,12 @@ namespace PixelBot.Core.Models;
 
 internal static class AppMetadata
 {
-    public const string Version = "26.5.4";
+    public const string Version = "26.5.5";
     public const string Title   = "PixelBot v" + Version;
 }
 
 internal sealed class AppSettings
 {
-    public string HK_Auto      { get; set; } = "F1";
-    public string HK_Reset     { get; set; } = "F2";
     public string HK_Start     { get; set; } = @"\";
     public string HK_ToggleGui { get; set; } = "N";
 

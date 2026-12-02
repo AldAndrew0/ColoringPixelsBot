@@ -41,16 +41,12 @@ internal sealed class MainForm : Form, IModMenuView
     private DarkDropdown _ddSeasonal        = null!;
     private ModButton _btnFocusMissing      = null!;
     private ModButton _btnCompleteColor     = null!;
-    private ModButton _btnAutoCalib         = null!;
-    private ModButton _btnReset             = null!;
     private ModButton _btnStart             = null!;
     private readonly Label _lblStatusDot    = new();
     private readonly Label _lblCalibStatus  = new();
     private readonly ModProgressBar _progressBar = new();
     private readonly Label _lblProgress     = new();
 
-    private ModButton _btnKeyAuto   = null!;
-    private ModButton _btnKeyReset  = null!;
     private ModButton _btnKeyStart  = null!;
     private ModButton _btnKeyToggle = null!;
     private ModButton? _recordingButton;
@@ -68,8 +64,6 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action<int>? SeasonalOverrideChanged;
     public event Action? FocusMissingPixelRequested;
     public event Action? CompleteActiveColorRequested;
-    public event Action? AutoCalibrateRequested;
-    public event Action? ResetCalibrationRequested;
     public event Action? StartStopRequested;
     public event Action? SaveHotkeysRequested;
     public event Action? ToggleVisibilityRequested;
@@ -95,7 +89,7 @@ internal sealed class MainForm : Form, IModMenuView
         KeyPreview = true;
         Opacity = 0.95;
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(336, 594);
+        ClientSize = new Size(336, 562);
         BackColor = ModTheme.Base;
         ForeColor = ModTheme.Text;
         Font = new Font("Consolas", 9f, FontStyle.Regular);
@@ -253,7 +247,7 @@ internal sealed class MainForm : Form, IModMenuView
 
         // ── 3. VISTA 1: MOD MENU (AMPIA 304px — AZIONI PRINCIPALI IN ALTO!) ───
         _viewBot.Location = new Point(16, 91);
-        _viewBot.Size = new Size(304, 458);
+        _viewBot.Size = new Size(304, 426);
         _viewBot.BackColor = ModTheme.Base;
 
         // A. Telemetria Live (GRIGLIA | COLORI | PIXEL)
@@ -416,13 +410,13 @@ internal sealed class MainForm : Form, IModMenuView
 
         _viewBot.Controls.Add(modCard);
 
-        // D. Card Stato Live + Calibra / Reset (velocità e motore 100% automatici!)
+        // D. Card Stato Live 100% automatico (calibrazione, velocità e motore automatici)
         _viewBot.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 371)));
 
         var botCard = new ModCardPanel
         {
             Location = new Point(0, 388),
-            Size = new Size(304, 68)
+            Size = new Size(304, 36)
         };
 
         _lblStatusDot.Text = "●";
@@ -433,7 +427,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblStatusDot.Size = new Size(14, 16);
         botCard.Controls.Add(_lblStatusDot);
 
-        _lblCalibStatus.Text = "In attesa di un disegno...";
+        _lblCalibStatus.Text = "Apri Coloring Pixels";
         _lblCalibStatus.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         _lblCalibStatus.ForeColor = ModTheme.Text;
         _lblCalibStatus.BackColor = ModTheme.Surface;
@@ -441,28 +435,12 @@ internal sealed class MainForm : Form, IModMenuView
         _lblCalibStatus.Size = new Size(262, 16);
         botCard.Controls.Add(_lblCalibStatus);
 
-        _btnAutoCalib = new ModButton("✦ CALIBRA", primary: false)
-        {
-            Location = new Point(10, 32),
-            Size = new Size(138, 28)
-        };
-        _btnAutoCalib.Click += (_, _) => AutoCalibrateRequested?.Invoke();
-        botCard.Controls.Add(_btnAutoCalib);
-
-        _btnReset = new ModButton("↺ RESET", primary: false)
-        {
-            Location = new Point(156, 32),
-            Size = new Size(138, 28)
-        };
-        _btnReset.Click += (_, _) => ResetCalibrationRequested?.Invoke();
-        botCard.Controls.Add(_btnReset);
-
         _viewBot.Controls.Add(botCard);
         Controls.Add(_viewBot);
 
-        // ── 4. VISTA 2: TASTI ─────────────────────────────────────────────────
+        // ── 4. VISTA 2: TASTI (SOLO 2 SCORCIATOIE) ────────────────────────────
         _viewKeys.Location = new Point(16, 91);
-        _viewKeys.Size = new Size(304, 458);
+        _viewKeys.Size = new Size(304, 426);
         _viewKeys.BackColor = ModTheme.Base;
         _viewKeys.Visible = false;
 
@@ -471,24 +449,21 @@ internal sealed class MainForm : Form, IModMenuView
         var keysCard = new ModCardPanel
         {
             Location = new Point(0, 18),
-            Size = new Size(304, 186)
+            Size = new Size(304, 94)
         };
         keysCard.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
-            for (int r = 1; r < 4; r++)
-                e.Graphics.DrawLine(pen, 12, r * 46, keysCard.Width - 12, r * 46);
+            e.Graphics.DrawLine(pen, 12, 46, keysCard.Width - 12, 46);
         };
 
-        _btnKeyAuto   = AddKeyRecorderRow(keysCard, "AutoCalibra",       "F1", row: 0);
-        _btnKeyReset  = AddKeyRecorderRow(keysCard, "Reset",             "F2", row: 1);
-        _btnKeyStart  = AddKeyRecorderRow(keysCard, "Avvia / Ferma",     @"\", row: 2);
-        _btnKeyToggle = AddKeyRecorderRow(keysCard, "Mostra / Nascondi", "N",  row: 3);
+        _btnKeyStart  = AddKeyRecorderRow(keysCard, "Avvia / Ferma",     @"\", row: 0);
+        _btnKeyToggle = AddKeyRecorderRow(keysCard, "Mostra / Nascondi", "N",  row: 1);
         _viewKeys.Controls.Add(keysCard);
 
         var btnSaveKeys = new ModButton("✓  SALVA", primary: true)
         {
-            Location = new Point(0, 218),
+            Location = new Point(0, 126),
             Size = new Size(304, 42)
         };
         btnSaveKeys.Click += (_, _) => SaveHotkeysRequested?.Invoke();
@@ -497,7 +472,7 @@ internal sealed class MainForm : Form, IModMenuView
         Controls.Add(_viewKeys);
 
         // ── 5. FOOTER PIXEL-ART ───────────────────────────────────────────────
-        _progressBar.Location = new Point(16, 556);
+        _progressBar.Location = new Point(16, 524);
         _progressBar.Size = new Size(304, 10);
         Controls.Add(_progressBar);
 
@@ -505,7 +480,7 @@ internal sealed class MainForm : Form, IModMenuView
         _lblProgress.ForeColor = ModTheme.TextMuted;
         _lblProgress.BackColor = ModTheme.Base;
         _lblProgress.TextAlign = ContentAlignment.MiddleCenter;
-        _lblProgress.Location = new Point(16, 570);
+        _lblProgress.Location = new Point(16, 538);
         _lblProgress.Size = new Size(304, 18);
         Controls.Add(_lblProgress);
     }
@@ -611,8 +586,6 @@ internal sealed class MainForm : Form, IModMenuView
         if (e.KeyCode != Keys.Escape && e.KeyCode != Keys.ShiftKey && e.KeyCode != Keys.ControlKey && e.KeyCode != Keys.Menu)
             _recordingButton.Text = AppSettings.FormatKeyForDisplay(e.KeyCode);
         else if (_recordingButton == _btnKeyStart)  _recordingButton.Text = _currentSettings.HK_Start.ToUpperInvariant();
-        else if (_recordingButton == _btnKeyAuto)   _recordingButton.Text = _currentSettings.HK_Auto.ToUpperInvariant();
-        else if (_recordingButton == _btnKeyReset)  _recordingButton.Text = _currentSettings.HK_Reset.ToUpperInvariant();
         else if (_recordingButton == _btnKeyToggle) _recordingButton.Text = _currentSettings.HK_ToggleGui.ToUpperInvariant();
 
         _recordingButton.IsPrimary = false;
@@ -626,22 +599,14 @@ internal sealed class MainForm : Form, IModMenuView
     public void LoadSettings(AppSettings settings)
     {
         _currentSettings = settings;
-        _btnKeyAuto.Text   = settings.HK_Auto.ToUpperInvariant();
-        _btnKeyReset.Text  = settings.HK_Reset.ToUpperInvariant();
         _btnKeyStart.Text  = settings.HK_Start.ToUpperInvariant();
         _btnKeyToggle.Text = settings.HK_ToggleGui.ToUpperInvariant();
-        _btnKeyAuto.Invalidate();
-        _btnKeyReset.Invalidate();
         _btnKeyStart.Invalidate();
         _btnKeyToggle.Invalidate();
     }
 
     public AppSettings ReadHotkeysFromView(AppSettings current)
     {
-        if (!string.IsNullOrWhiteSpace(_btnKeyAuto.Text) && _btnKeyAuto.Text != "...")
-            current.HK_Auto = _btnKeyAuto.Text.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(_btnKeyReset.Text) && _btnKeyReset.Text != "...")
-            current.HK_Reset = _btnKeyReset.Text.Trim().ToUpperInvariant();
         if (!string.IsNullOrWhiteSpace(_btnKeyStart.Text) && _btnKeyStart.Text != "...")
             current.HK_Start = _btnKeyStart.Text.Trim().ToUpperInvariant();
         if (!string.IsNullOrWhiteSpace(_btnKeyToggle.Text) && _btnKeyToggle.Text != "...")

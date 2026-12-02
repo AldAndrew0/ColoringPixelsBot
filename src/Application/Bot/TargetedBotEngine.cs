@@ -57,8 +57,11 @@ internal sealed class TargetedBotEngine : IBotEngine
 
     private int ComputeAdaptiveFastBudget()
     {
-        if (!_modService.TryReadLiveGameState(out LiveGameState? state) || state == null)
-            return 220;
+        if (!_modService.RequestAndReadLiveState(out LiveGameState? state, timeoutMs: 100) || state == null)
+        {
+            if (!_modService.TryReadLiveGameState(out state) || state == null)
+                return 220;
+        }
 
         int totalCells = Math.Max(1, state.Cols * state.Rows);
         return totalCells switch
