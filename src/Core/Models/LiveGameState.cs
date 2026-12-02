@@ -7,17 +7,22 @@ namespace PixelBot.Core.Models;
 internal readonly record struct GridCellCoord(int X, int Y);
 
 /// <summary>
-/// Stato live esportato dal motore Unity (ClickTest 2D oppure Builder 3D).
+/// Stato live esportato dal motore Unity (ClickTest 2D, Builder 3D oppure RopeManager WooLoop).
 /// </summary>
 internal sealed class LiveGameState
 {
     public bool Is3DVoxel { get; init; }
+    public bool IsWooLoop { get; init; }
     public int Cols { get; init; }
     public int Rows { get; init; }
     public int CurrentLayer { get; init; }
     public int TotalLayers { get; init; }
     public int RemainingVoxels { get; init; }
     public int ActiveColorVoxels { get; init; }
+    public int TotalPins { get; init; }
+    public int CurrentStep { get; init; }
+    public int TotalSteps { get; init; }
+    public bool IsGameOver { get; init; }
     public int TotalColors { get; init; }
     public int RemainingColors { get; init; }
     public int SelectedColorId { get; init; }

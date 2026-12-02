@@ -228,6 +228,38 @@ internal sealed class GameStateIpcBridge
 
             string[] p = header.Split(',');
 
+            // Formato WooLoop:
+            // WLP,totalRoutes,remRoutes,totalPins,selectedRoute,currStep,totalSteps,gameOver
+            if (p.Length >= 8 && p[0] == "WLP")
+            {
+                if (!int.TryParse(p[1], out int totalRoutes) ||
+                    !int.TryParse(p[2], out int remRoutes) ||
+                    !int.TryParse(p[3], out int totalPins) ||
+                    !int.TryParse(p[4], out int selectedRoute) ||
+                    !int.TryParse(p[5], out int currStep) ||
+                    !int.TryParse(p[6], out int totalSteps) ||
+                    !int.TryParse(p[7], out int gameOverInt))
+                {
+                    return false;
+                }
+
+                if (totalRoutes < 1)
+                    return false;
+
+                state = new LiveGameState
+                {
+                    IsWooLoop       = true,
+                    TotalColors     = totalRoutes,
+                    RemainingColors = Math.Max(0, remRoutes),
+                    SelectedColorId = selectedRoute >= 0 ? selectedRoute + 1 : 0,
+                    TotalPins       = Math.Max(0, totalPins),
+                    CurrentStep     = Math.Max(0, currStep),
+                    TotalSteps      = Math.Max(0, totalSteps),
+                    IsGameOver      = gameOverInt != 0
+                };
+                return true;
+            }
+
             // Formato 3D Coloring Voxels:
             // V3D,xBounds,yBounds,zBounds,selectedLayer,totalColors,remColors,selectedCol,layerClickableCount,activeColorCount
             if (p.Length >= 10 && p[0] == "V3D")

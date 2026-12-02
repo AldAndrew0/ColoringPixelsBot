@@ -8,6 +8,16 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.7.0] - 2026-12-02 — [Scheda Completa](docs/releases/v26.7.0.md)
+
+### Added & Changed
+- **Major #7 — Supporto Completo a *WooLoop* & 3° Mod Menu Dedicato**:
+  - Nuovo patcher IL dedicato **`WooLoopIlPatcher.cs` (`PB_WooLoopHookV4`, 14/14 metodi verificati su stack IL e visibilità cross-class)** per *WooLoop* (Unity Mono): Motore In-Engine animato realistico con coda tesa del filo + rocchetto in-game che orbita attorno a ogni pallina seguendo e illuminando live le frecce istruzioni, tangenti esatte su `pin.position + levelData.offset` (`R = 0.55f`, passo `0.10f`), nodi 360° su piolo iniziale/finale (zero glitch `ReduceSize`), `⚡ FILO`, `◎ TROVA PIOLO`, `No-Errori` live, telemetria automatica (`FILI / PIOLI / PASSI`) ed `Evento` stagionale/anti-neve live.
+  - Velocità adattiva visiva bilanciata su tutti e 3 i giochi (*Coloring Pixels*, *Coloring Voxels*, *WooLoop*) così da vedere fluidamente il procedimento senza completamenti istantanei.
+  - Selettore **`GIOCO`** esteso ai 3 giochi (*Coloring Pixels*, *Coloring Voxels*, *WooLoop*) con 3° pannello dedicato **`MOD WOOLOOP`** e pre-installazione silenziosa multi-gioco.
+
+---
+
 ## [26.6.2] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.2.md)
 
 ### Added & Changed

@@ -1,12 +1,13 @@
 namespace PixelBot.Core.Models;
 
 /// <summary>
-/// Gioco supportato dal Mod Menu multi-gioco (2D Coloring Pixels / 3D Coloring Voxels).
+/// Giochi supportati dal Mod Menu multi-gioco (Coloring Pixels, Coloring Voxels, WooLoop).
 /// </summary>
 internal enum GameTarget
 {
     ColoringPixels = 0,
-    ColoringVoxels = 1
+    ColoringVoxels = 1,
+    WooLoop        = 2
 }
 
 internal static class GameTargetExtensions
@@ -14,30 +15,35 @@ internal static class GameTargetExtensions
     public static string DisplayName(this GameTarget target) => target switch
     {
         GameTarget.ColoringVoxels => "Coloring Voxels",
-        _ => "Coloring Pixels"
+        GameTarget.WooLoop        => "WooLoop",
+        _                         => "Coloring Pixels"
     };
 
     public static string ShortBadge(this GameTarget target) => target switch
     {
-        GameTarget.ColoringVoxels => "3D VOXELS",
-        _ => "2D PIXELS"
+        GameTarget.ColoringVoxels => "VOXELS",
+        GameTarget.WooLoop        => "WOOLOOP",
+        _                         => "PIXELS"
     };
 
     public static string ProcessName(this GameTarget target) => target switch
     {
         GameTarget.ColoringVoxels => "ColoringVoxels",
-        _ => "ColoringPixels"
+        GameTarget.WooLoop        => "WooLoop",
+        _                         => "ColoringPixels"
     };
 
     public static string SteamFolderName(this GameTarget target) => target switch
     {
         GameTarget.ColoringVoxels => "Coloring Voxels",
-        _ => "Coloring Pixels"
+        GameTarget.WooLoop        => "WooLoop",
+        _                         => "Coloring Pixels"
     };
 
     public static string ManagedSubPath(this GameTarget target) => target switch
     {
         GameTarget.ColoringVoxels => @"ColoringVoxels_Data\Managed",
-        _ => @"ColoringPixels_Data\Managed"
+        GameTarget.WooLoop        => @"WooLoop_Data\Managed",
+        _                         => @"ColoringPixels_Data\Managed"
     };
 }

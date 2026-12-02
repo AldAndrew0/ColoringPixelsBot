@@ -37,7 +37,8 @@ internal static class Program
             var ipcBridge     = new GameStateIpcBridge();
             var pixelsPatcher = new AssemblyIlPatcher(gameLocator);
             var voxelsPatcher = new VoxelsIlPatcher(gameLocator);
-            var modService    = new GameModService(gameLocator, ipcBridge, pixelsPatcher, voxelsPatcher);
+            var woolPatcher   = new WooLoopIlPatcher(gameLocator);
+            var modService    = new GameModService(gameLocator, ipcBridge, pixelsPatcher, voxelsPatcher, woolPatcher);
 
             // Application
             var botEngine = new TargetedBotEngine(modService);

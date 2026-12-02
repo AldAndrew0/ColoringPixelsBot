@@ -78,7 +78,8 @@ internal sealed class Win32InputService : IInputService
         return title.Equals("Coloring Pixels", StringComparison.OrdinalIgnoreCase) ||
                title.Equals("ColoringPixels", StringComparison.OrdinalIgnoreCase) ||
                title.Equals("Coloring Voxels", StringComparison.OrdinalIgnoreCase) ||
-               title.Equals("ColoringVoxels", StringComparison.OrdinalIgnoreCase);
+               title.Equals("ColoringVoxels", StringComparison.OrdinalIgnoreCase) ||
+               title.Equals("WooLoop", StringComparison.OrdinalIgnoreCase);
     }
 
     public IntPtr FindGameWindow(GameTarget target)
@@ -122,6 +123,13 @@ internal sealed class Win32InputService : IInputService
 
     public IntPtr FindAnyGameWindow(out GameTarget detectedGame)
     {
+        IntPtr wool = FindGameWindow(GameTarget.WooLoop);
+        if (wool != IntPtr.Zero)
+        {
+            detectedGame = GameTarget.WooLoop;
+            return wool;
+        }
+
         IntPtr voxels = FindGameWindow(GameTarget.ColoringVoxels);
         if (voxels != IntPtr.Zero)
         {

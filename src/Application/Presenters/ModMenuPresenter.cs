@@ -232,14 +232,32 @@ internal sealed class ModMenuPresenter : IDisposable
         {
             _lastState = null;
             _view.SetTelemetry("—", "—", "—");
-            _view.SetCalibrationStatus(
-                active == GameTarget.ColoringVoxels ? "Apri un modello nel gioco" : "Apri un disegno nel gioco",
-                isReady: false);
+            string waitText = active switch
+            {
+                GameTarget.ColoringVoxels => "Apri un modello nel gioco",
+                GameTarget.WooLoop        => "Apri un livello nel gioco",
+                _                         => "Apri un disegno nel gioco"
+            };
+            _view.SetCalibrationStatus(waitText, isReady: false);
             return false;
         }
 
         _lastState = state;
         string colorsText = $"{state.RemainingColors}/{state.TotalColors}";
+
+        if (state.IsWooLoop)
+        {
+            string pinsText  = $"{state.TotalPins}";
+            string stepsText = state.TotalSteps > 0 ? $"{state.CurrentStep}/{state.TotalSteps}" : "—";
+            _view.SetTelemetry(colorsText, pinsText, stepsText);
+            string status = (state.IsGameOver || state.RemainingColors <= 0)
+                ? "Completato al 100%"
+                : (state.SelectedColorId > 0
+                    ? $"Filo #{state.SelectedColorId} • {state.CurrentStep}/{state.TotalSteps} passi"
+                    : $"{state.TotalColors} fili • {state.TotalPins} pioli");
+            _view.SetCalibrationStatus(status, isReady: true);
+            return true;
+        }
 
         if (state.Is3DVoxel)
         {
@@ -388,7 +406,11 @@ internal sealed class ModMenuPresenter : IDisposable
         if (_bot.IsRunning)
             return;
 
-        IntPtr gameHwnd = _input.FindAnyGameWindow(out GameTarget detected);
+        GameTarget detected = _modService.ActiveGame;
+        IntPtr gameHwnd = _input.FindGameWindow(detected);
+        if (gameHwnd == IntPtr.Zero)
+            gameHwnd = _input.FindAnyGameWindow(out detected);
+
         if (gameHwnd == IntPtr.Zero)
         {
             _sound.PlayStop();
@@ -421,7 +443,11 @@ internal sealed class ModMenuPresenter : IDisposable
             return;
         }
 
-        IntPtr gameHwnd = _input.FindAnyGameWindow(out GameTarget detected);
+        GameTarget detected = _modService.ActiveGame;
+        IntPtr gameHwnd = _input.FindGameWindow(detected);
+        if (gameHwnd == IntPtr.Zero)
+            gameHwnd = _input.FindAnyGameWindow(out detected);
+
         if (gameHwnd == IntPtr.Zero)
         {
             _sound.PlayStop();
@@ -455,7 +481,7 @@ internal sealed class ModMenuPresenter : IDisposable
         {
             _view.SetRunningState(false);
             _view.SetProgress(completed ? 100 : 0);
-            _view.SetFooterText(completed ? "Completato al 100%" : message);
+            _view.SetFooterText(completed && string.IsNullOrEmpty(message) ? "Completato al 100%" : message);
 
             if (completed)
                 _sound.PlayComplete();

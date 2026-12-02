@@ -6,7 +6,7 @@ using PixelBot.Core.Models;
 namespace PixelBot.Infrastructure.Modding;
 
 /// <summary>
-/// Individua automaticamente le cartelle Managed su Steam per Coloring Pixels (2D) e Coloring Voxels (3D).
+/// Individua automaticamente le cartelle Managed su Steam per Coloring Pixels, Coloring Voxels e WooLoop.
 /// </summary>
 internal sealed class SteamGameLocator
 {
@@ -17,6 +17,8 @@ internal sealed class SteamGameLocator
 
     public GameTarget? DetectRunningGame()
     {
+        if (IsGameRunning(GameTarget.WooLoop))
+            return GameTarget.WooLoop;
         if (IsGameRunning(GameTarget.ColoringVoxels))
             return GameTarget.ColoringVoxels;
         if (IsGameRunning(GameTarget.ColoringPixels))

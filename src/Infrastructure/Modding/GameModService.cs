@@ -5,7 +5,7 @@ using PixelBot.Core.Models;
 namespace PixelBot.Infrastructure.Modding;
 
 /// <summary>
-/// Facciata unica multi-gioco per il modding live di Coloring Pixels (2D) e Coloring Voxels (3D),
+/// Facciata unica multi-gioco per il modding live di Coloring Pixels, Coloring Voxels e WooLoop,
 /// senza mai chiudere forzatamente i processi di gioco.
 /// </summary>
 internal sealed class GameModService : IGameModService
@@ -14,6 +14,7 @@ internal sealed class GameModService : IGameModService
     private readonly GameStateIpcBridge _ipc;
     private readonly AssemblyIlPatcher _pixelsPatcher;
     private readonly VoxelsIlPatcher _voxelsPatcher;
+    private readonly WooLoopIlPatcher _woolPatcher;
 
     private GameTarget _activeGame;
 
@@ -23,12 +24,14 @@ internal sealed class GameModService : IGameModService
         SteamGameLocator locator,
         GameStateIpcBridge ipc,
         AssemblyIlPatcher pixelsPatcher,
-        VoxelsIlPatcher voxelsPatcher)
+        VoxelsIlPatcher voxelsPatcher,
+        WooLoopIlPatcher woolPatcher)
     {
         _locator = locator;
         _ipc = ipc;
         _pixelsPatcher = pixelsPatcher;
         _voxelsPatcher = voxelsPatcher;
+        _woolPatcher = woolPatcher;
 
         GameTarget? running = _locator.DetectRunningGame();
         if (running.HasValue)
@@ -37,6 +40,8 @@ internal sealed class GameModService : IGameModService
             _activeGame = GameTarget.ColoringPixels;
         else if (!string.IsNullOrEmpty(_locator.FindManagedDirectory(GameTarget.ColoringVoxels)))
             _activeGame = GameTarget.ColoringVoxels;
+        else if (!string.IsNullOrEmpty(_locator.FindManagedDirectory(GameTarget.WooLoop)))
+            _activeGame = GameTarget.WooLoop;
         else
             _activeGame = GameTarget.ColoringPixels;
     }
@@ -49,16 +54,22 @@ internal sealed class GameModService : IGameModService
 
     private string? GetActiveManagedDir() => _locator.FindManagedDirectory(_activeGame);
 
-    private bool IsActiveHookReady(string managedDir) => _activeGame switch
+    private bool IsActiveHookReady(string managedDir) => IsTargetHookReady(_activeGame, managedDir);
+
+    private bool IsTargetHookReady(GameTarget target, string managedDir) => target switch
     {
         GameTarget.ColoringVoxels => _voxelsPatcher.IsHookInstalled(managedDir),
-        _ => _pixelsPatcher.IsHookV4Installed(managedDir)
+        GameTarget.WooLoop        => _woolPatcher.IsHookInstalled(managedDir),
+        _                         => _pixelsPatcher.IsHookV4Installed(managedDir)
     };
 
-    private bool InstallActiveHook(string managedDir, out string err) => _activeGame switch
+    private bool InstallActiveHook(string managedDir, out string err) => InstallTargetHook(_activeGame, managedDir, out err);
+
+    private bool InstallTargetHook(GameTarget target, string managedDir, out string err) => target switch
     {
         GameTarget.ColoringVoxels => _voxelsPatcher.InstallOrUpgradeIlHook(managedDir, out err),
-        _ => _pixelsPatcher.InstallOrUpgradeIlHook(managedDir, out err)
+        GameTarget.WooLoop        => _woolPatcher.InstallOrUpgradeIlHook(managedDir, out err),
+        _                         => _pixelsPatcher.InstallOrUpgradeIlHook(managedDir, out err)
     };
 
     public ModStates GetCurrentModStates()
@@ -84,11 +95,13 @@ internal sealed class GameModService : IGameModService
     {
         status = string.Empty;
 
-        // Pre-installa silenziosamente l'hook anche sull'altro gioco se installato e chiuso
-        GameTarget other = _activeGame == GameTarget.ColoringPixels
-            ? GameTarget.ColoringVoxels
-            : GameTarget.ColoringPixels;
-        TryPreinstallTargetSilently(other, out _);
+        // Pre-installa silenziosamente l'hook anche sugli altri giochi installati e chiusi
+        GameTarget[] allTargets = { GameTarget.ColoringPixels, GameTarget.ColoringVoxels, GameTarget.WooLoop };
+        foreach (GameTarget target in allTargets)
+        {
+            if (target != _activeGame)
+                TryPreinstallTargetSilently(target, out _);
+        }
 
         return TryPreinstallTargetSilently(_activeGame, out status);
     }
@@ -100,11 +113,7 @@ internal sealed class GameModService : IGameModService
         if (string.IsNullOrEmpty(managedDir))
             return false;
 
-        bool installed = target == GameTarget.ColoringVoxels
-            ? _voxelsPatcher.IsHookInstalled(managedDir)
-            : _pixelsPatcher.IsHookV4Installed(managedDir);
-
-        if (installed)
+        if (IsTargetHookReady(target, managedDir))
             return true;
 
         if (_locator.IsGameRunning(target))
@@ -113,11 +122,7 @@ internal sealed class GameModService : IGameModService
             return false;
         }
 
-        bool ok = target == GameTarget.ColoringVoxels
-            ? _voxelsPatcher.InstallOrUpgradeIlHook(managedDir, out string err)
-            : _pixelsPatcher.InstallOrUpgradeIlHook(managedDir, out err);
-
-        if (ok)
+        if (InstallTargetHook(target, managedDir, out string err))
         {
             status = $"{target.ShortBadge()} pronto";
             return true;
@@ -202,6 +207,20 @@ internal sealed class GameModService : IGameModService
                 _ => raw
             };
         }
+        if (_activeGame == GameTarget.WooLoop)
+        {
+            // Mappa WooLoop EventName (1=Christmas, 2=Valentines, 3=LuckyFete, 4=Eggstravaganza, 5=HauntedHarvest, 6=Founders) -> UI unificata
+            return raw switch
+            {
+                1 => 2,
+                2 => 3,
+                3 => 4,
+                4 => 6,
+                5 => 1,
+                6 => 7,
+                _ => raw
+            };
+        }
         return raw;
     }
 
@@ -229,6 +248,20 @@ internal sealed class GameModService : IGameModService
                     _ => uiCode
                 };
             }
+            else if (_activeGame == GameTarget.WooLoop)
+            {
+                fileCode = uiCode switch
+                {
+                    1 => 5,  // HauntedHarvest
+                    2 => 1,  // Christmas
+                    3 => 2,  // Valentines
+                    4 => 3,  // LuckyFete
+                    5 => -1, // Diwali non esiste in WooLoop -> Auto
+                    6 => 4,  // Eggstravaganza
+                    7 => 6,  // FoundersFestival
+                    _ => uiCode
+                };
+            }
 
             _ipc.WriteSeasonalOverride(managedDir, fileCode);
 
@@ -239,7 +272,7 @@ internal sealed class GameModService : IGameModService
                 2 => "Natale",
                 3 => "S. Valentino",
                 4 => "S. Patrizio",
-                5 => _activeGame == GameTarget.ColoringVoxels ? "Auto" : "Diwali",
+                5 => _activeGame == GameTarget.ColoringPixels ? "Diwali" : "Auto",
                 6 => "Pasqua",
                 7 => "Founders",
                 _ => "Auto"
@@ -247,7 +280,7 @@ internal sealed class GameModService : IGameModService
 
             if (IsActiveHookReady(managedDir))
             {
-                statusMessage = _activeGame == GameTarget.ColoringVoxels
+                statusMessage = _activeGame != GameTarget.ColoringPixels
                     ? $"Evento live: {label}"
                     : $"Evento: {label} (al prox livello)";
                 return true;
@@ -390,9 +423,12 @@ internal sealed class GameModService : IGameModService
         try
         {
             _ipc.RequestFocusMissingPixel(managedDir);
-            statusMessage = _activeGame == GameTarget.ColoringVoxels
-                ? "Camera 3D centrata sul voxel"
-                : "Camera centrata sul pixel";
+            statusMessage = _activeGame switch
+            {
+                GameTarget.ColoringVoxels => "Camera 3D centrata sul voxel",
+                GameTarget.WooLoop        => "Camera centrata sul prossimo piolo",
+                _                         => "Camera centrata sul pixel"
+            };
             return true;
         }
         catch (Exception ex)

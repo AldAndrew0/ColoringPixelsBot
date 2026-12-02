@@ -21,6 +21,7 @@ internal sealed class MainForm : Form, IModMenuView
     private const int CS_DROPSHADOW = 0x00020000;
     private const string GameLabelPixels = "Coloring Pixels";
     private const string GameLabelVoxels = "Coloring Voxels";
+    private const string GameLabelWool   = "WooLoop";
 
     private volatile bool _isWindowVisible = true;
     private volatile bool _isRecordingKey;
@@ -50,6 +51,7 @@ internal sealed class MainForm : Form, IModMenuView
 
     private GameModMenuPanel _pixelsPanel = null!;
     private GameModMenuPanel _voxelsPanel = null!;
+    private GameModMenuPanel _woolPanel   = null!;
 
     private readonly ModProgressBar _progressBar = new();
     private readonly Label _lblProgress = new();
@@ -75,7 +77,12 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action? SaveHotkeysRequested;
     public event Action? ToggleVisibilityRequested;
 
-    private GameModMenuPanel ActivePanel => _activeGame == GameTarget.ColoringVoxels ? _voxelsPanel : _pixelsPanel;
+    private GameModMenuPanel ActivePanel => _activeGame switch
+    {
+        GameTarget.ColoringVoxels => _voxelsPanel,
+        GameTarget.WooLoop        => _woolPanel,
+        _                         => _pixelsPanel
+    };
 
     protected override CreateParams CreateParams
     {
@@ -275,16 +282,19 @@ internal sealed class MainForm : Form, IModMenuView
         };
         _gameBar.Controls.Add(lblGame);
 
-        _ddGameSelector = new DarkDropdown(new[] { GameLabelPixels, GameLabelVoxels }, GameLabelPixels)
+        _ddGameSelector = new DarkDropdown(new[] { GameLabelPixels, GameLabelVoxels, GameLabelWool }, GameLabelPixels)
         {
             Location = new Point(64, 5),
             Size = new Size(254, 28)
         };
         _ddGameSelector.SelectionChanged += val =>
         {
-            GameTarget target = val == GameLabelVoxels
-                ? GameTarget.ColoringVoxels
-                : GameTarget.ColoringPixels;
+            GameTarget target = val switch
+            {
+                GameLabelVoxels => GameTarget.ColoringVoxels,
+                GameLabelWool   => GameTarget.WooLoop,
+                _               => GameTarget.ColoringPixels
+            };
             GameSelected?.Invoke(target);
         };
         _toolTip.SetToolTip(_ddGameSelector, "Scegli il gioco da controllare (si aggiorna anche in automatico all'avvio)");
@@ -324,7 +334,7 @@ internal sealed class MainForm : Form, IModMenuView
         _tabBar.Controls.Add(_tabKeys);
         Controls.Add(_tabBar);
 
-        // ── 4. VISTA 1: 2 MOD MENU SEPARATI ───────────────────────────────────
+        // ── 4. VISTA 1: 3 MOD MENU SEPARATI ───────────────────────────────────
         _viewBot.Location = new Point(16, 131);
         _viewBot.Size = new Size(304, 440);
         _viewBot.BackColor = ModTheme.Base;
@@ -348,11 +358,15 @@ internal sealed class MainForm : Form, IModMenuView
             modHeader: "MOD VOXELS",
             defaultStatus: "Apri Coloring Voxels");
 
+        _woolPanel = BuildWooLoopPanel();
+
         _pixelsPanel.Root.Visible = true;
         _voxelsPanel.Root.Visible = false;
+        _woolPanel.Root.Visible   = false;
 
         _viewBot.Controls.Add(_pixelsPanel.Root);
         _viewBot.Controls.Add(_voxelsPanel.Root);
+        _viewBot.Controls.Add(_woolPanel.Root);
         Controls.Add(_viewBot);
 
         // ── 5. VISTA 2: TASTI (SOLO 2 SCORCIATOIE) ────────────────────────────
@@ -610,6 +624,141 @@ internal sealed class MainForm : Form, IModMenuView
         return panel;
     }
 
+    private GameModMenuPanel BuildWooLoopPanel()
+    {
+        var panel = new GameModMenuPanel { Is3D = false };
+        panel.Root.Location = new Point(0, 0);
+        panel.Root.Size = new Size(304, 440);
+        panel.Root.BackColor = ModTheme.Base;
+        panel.Root.Tag = "base";
+
+        // A. Telemetria Live WooLoop (FILI | PIOLI | PASSI)
+        var telemetryBar = new ModCardPanel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(304, 50)
+        };
+        telemetryBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 101, 10, 101, 38);
+            e.Graphics.DrawLine(pen, 203, 10, 203, 38);
+        };
+
+        AddTelemetryColumn(telemetryBar, "FILI",  panel.Val1, x: 4,   w: 94, accentValue: true);
+        AddTelemetryColumn(telemetryBar, "PIOLI", panel.Val2, x: 105, w: 94, accentValue: false);
+        AddTelemetryColumn(telemetryBar, "PASSI", panel.Val3, x: 207, w: 93, accentValue: false);
+        panel.Root.Controls.Add(telemetryBar);
+
+        // B. Azioni Principali (AVVIA BOT + FILO affiancati, TROVA PIOLO largo sotto)
+        panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
+        {
+            Location = new Point(0, 58),
+            Size = new Size(192, 44)
+        };
+        panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
+        _toolTip.SetToolTip(panel.BtnStart, "Completa automaticamente tutti i fili del livello in-engine senza usare il mouse");
+        panel.Root.Controls.Add(panel.BtnStart);
+
+        panel.BtnCompleteColor = new ModButton("⚡ FILO", primary: false)
+        {
+            Location = new Point(198, 58),
+            Size = new Size(106, 44)
+        };
+        panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
+        _toolTip.SetToolTip(panel.BtnCompleteColor, "Completa subito solo il filo selezionato");
+        panel.Root.Controls.Add(panel.BtnCompleteColor);
+
+        panel.BtnFocusMissing = new ModButton("◎  TROVA PIOLO", primary: false)
+        {
+            Location = new Point(0, 108),
+            Size = new Size(304, 32)
+        };
+        panel.BtnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
+        _toolTip.SetToolTip(panel.BtnFocusMissing, "Centra la camera sul prossimo piolo da avvolgere");
+        panel.Root.Controls.Add(panel.BtnFocusMissing);
+
+        // C. Intestazione Mod Menu WooLoop
+        panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(2, 148)));
+
+        // D. Card Mod In-Game WooLoop (No-Errori + Evento Stagionale/Anti-Neve)
+        var modCard = new ModCardPanel
+        {
+            Location = new Point(0, 166),
+            Size = new Size(304, 110)
+        };
+        modCard.Paint += (_, e) =>
+        {
+            using var pen = new Pen(ModTheme.Hairline, 1f);
+            e.Graphics.DrawLine(pen, 12, 42, modCard.Width - 12, 42);
+        };
+
+        const string tipNoErrors = "Blocca gli errori: impedisce il fallimento sui pioli sbagliati e rende più fluida la guida del filo";
+        panel.RowNoErrors = new ModToggleRow("No-Errori")
+        {
+            Location = new Point(4, 4),
+            Size = new Size(266, 36),
+            ShowBottomDivider = false
+        };
+        panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
+        _toolTip.SetToolTip(panel.RowNoErrors, tipNoErrors);
+        modCard.Controls.Add(panel.RowNoErrors);
+        AddInfoBadge(modCard, new Point(274, 14), tipNoErrors);
+
+        const string tipEvents = "Forza un tema stagionale live oppure scegli il cerchio rosso per disattivare neve ed effetti";
+        modCard.Controls.Add(new Label
+        {
+            Text = "Evento",
+            Font = new Font("Consolas", 8.75f, FontStyle.Bold),
+            ForeColor = ModTheme.TextMuted,
+            BackColor = ModTheme.Surface,
+            Location = new Point(14, 49),
+            Size = new Size(120, 16),
+            Tag = "surface_muted"
+        });
+        AddInfoBadge(modCard, new Point(274, 48), tipEvents);
+
+        panel.EventPicker = new EventIconPicker(includeDiwali: false, _toolTip)
+        {
+            Location = new Point(14, 70),
+            Size = new Size(276, 30)
+        };
+        panel.EventPicker.EventSelected += code => SeasonalOverrideChanged?.Invoke(code);
+        modCard.Controls.Add(panel.EventPicker);
+
+        panel.Root.Controls.Add(modCard);
+
+        // E. Card Stato Live compatta
+        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 286)));
+
+        var statusCard = new ModCardPanel
+        {
+            Location = new Point(0, 303),
+            Size = new Size(304, 36)
+        };
+
+        panel.StatusDot.Text = "●";
+        panel.StatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+        panel.StatusDot.ForeColor = ModTheme.TextMuted;
+        panel.StatusDot.BackColor = ModTheme.Surface;
+        panel.StatusDot.Location = new Point(12, 10);
+        panel.StatusDot.Size = new Size(14, 16);
+        panel.StatusDot.Tag = "status_dot";
+        statusCard.Controls.Add(panel.StatusDot);
+
+        panel.StatusText.Text = "Apri WooLoop";
+        panel.StatusText.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
+        panel.StatusText.ForeColor = ModTheme.Text;
+        panel.StatusText.BackColor = ModTheme.Surface;
+        panel.StatusText.Location = new Point(28, 10);
+        panel.StatusText.Size = new Size(262, 16);
+        panel.StatusText.Tag = "surface_text";
+        statusCard.Controls.Add(panel.StatusText);
+
+        panel.Root.Controls.Add(statusCard);
+        return panel;
+    }
+
     private void AddInfoBadge(Control parent, Point location, string tooltipText)
     {
         var badge = new InfoBadge { Location = location };
@@ -843,10 +992,15 @@ internal sealed class MainForm : Form, IModMenuView
         _activeGame = target;
         ModTheme.ApplyGameTheme(target);
 
-        bool isVoxels = target == GameTarget.ColoringVoxels;
-        _ddGameSelector.SelectedItem = isVoxels ? GameLabelVoxels : GameLabelPixels;
-        _pixelsPanel.Root.Visible = !isVoxels;
-        _voxelsPanel.Root.Visible = isVoxels;
+        _ddGameSelector.SelectedItem = target switch
+        {
+            GameTarget.ColoringVoxels => GameLabelVoxels,
+            GameTarget.WooLoop        => GameLabelWool,
+            _                         => GameLabelPixels
+        };
+        _pixelsPanel.Root.Visible = target == GameTarget.ColoringPixels;
+        _voxelsPanel.Root.Visible = target == GameTarget.ColoringVoxels;
+        _woolPanel.Root.Visible   = target == GameTarget.WooLoop;
 
         ApplyCurrentThemeToUi();
     }
@@ -858,12 +1012,14 @@ internal sealed class MainForm : Form, IModMenuView
 
     public void SetHighlightSelection(int swatchCode)
     {
-        ActivePanel.HighlightPicker.SelectedCode = swatchCode;
+        if (ActivePanel.HighlightPicker != null)
+            ActivePanel.HighlightPicker.SelectedCode = swatchCode;
     }
 
     public void SetBrushRadius(int radius)
     {
-        ActivePanel.BrushPicker.SelectedRadius = radius;
+        if (ActivePanel.BrushPicker != null)
+            ActivePanel.BrushPicker.SelectedRadius = radius;
     }
 
     public void SetSeasonalOverride(int seasonalCode)
@@ -893,8 +1049,10 @@ internal sealed class MainForm : Form, IModMenuView
         string txt = isRunning ? "■  FERMA BOT" : "▶  AVVIA BOT";
         _pixelsPanel.BtnStart.Text = txt;
         _voxelsPanel.BtnStart.Text = txt;
+        _woolPanel.BtnStart.Text   = txt;
         _pixelsPanel.BtnStart.Invalidate();
         _voxelsPanel.BtnStart.Invalidate();
+        _woolPanel.BtnStart.Invalidate();
     }
 
     public void ShowModMenuTab() => SwitchView(showBot: true);
@@ -947,8 +1105,8 @@ internal sealed class MainForm : Form, IModMenuView
         public ModButton BtnCompleteColor { get; set; } = null!;
         public ModButton BtnFocusMissing { get; set; } = null!;
         public ModToggleRow RowNoErrors { get; set; } = null!;
-        public HighlightColorPicker HighlightPicker { get; set; } = null!;
-        public BrushIconPicker BrushPicker { get; set; } = null!;
+        public HighlightColorPicker? HighlightPicker { get; set; }
+        public BrushIconPicker? BrushPicker { get; set; }
         public EventIconPicker EventPicker { get; set; } = null!;
         public Label StatusDot { get; } = new();
         public Label StatusText { get; } = new();
