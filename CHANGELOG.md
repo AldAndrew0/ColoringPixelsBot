@@ -8,6 +8,15 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.6.2] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.2.md)
+
+### Added & Changed
+- **Evidenziatore a Quadratini Colore + Colori Rari ad Alto Contrasto (`HighlightColorPicker.cs`, `PB_HookV45`, `PB_VoxelHookV3`)**: sostituiti toggle e dropdown con 7 quadratini visivi (`×` trasparente spento, Grigio, Ciano Elettrico, Magenta Neon, Lime Acido, Viola UV, Anteprima `✦`) funzionanti live sia su *Coloring Pixels* sia su *Coloring Voxels*.
+- **Selettori Visivi a Icone per Pennello ed Eventi (`BrushIconPicker.cs`, `EventIconPicker.cs`)**: icone griglia `1×1 / 3×3 / 5×5` per il pennello e icone pixel-art dirette per tutti gli eventi stagionali + Anti-Neve (`⊘`).
+- **Icone `(i)` & Tooltip Scuri Custom (`ModToolTip.cs`, `MainForm.cs`)**: brevi descrizioni in tema scuro al passaggio del cursore su ogni controllo e badge `(i)`.
+
+---
+
 ## [26.6.1] - 2026-12-02 — [Scheda Completa](docs/releases/v26.6.1.md)
 
 ### Added & Changed

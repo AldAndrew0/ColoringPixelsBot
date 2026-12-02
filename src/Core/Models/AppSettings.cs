@@ -5,7 +5,7 @@ namespace PixelBot.Core.Models;
 
 internal static class AppMetadata
 {
-    public const string Version = "26.6.1";
+    public const string Version = "26.6.2";
     public const string Title   = "PixelBot v" + Version;
 }
 

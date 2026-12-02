@@ -78,32 +78,34 @@ internal sealed class ModToggleRow : Control
             _checked ? ModTheme.Text : ModTheme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-        // Interruttore Pixel-Art ON/OFF (54×22) facile da notare
-        const int swW = 54;
-        const int swH = 22;
-        int swX = Width - swW - 12;
+        // Interruttore ON/OFF (56×24) centrato sulla faccia esatta sia in 2D sia in 3D
+        const int swW = 56;
+        const int swH = 24;
+        int swX = Width - swW - 6;
         int swY = (Height - swH) / 2;
         var swRect = new Rectangle(swX, swY, swW, swH);
 
         if (_checked)
         {
             ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.Accent, ModTheme.AccentLight, ModTheme.AccentShadow, shadowDepth: 2);
+            Rectangle face = ModTheme.GetContentFaceRect(swRect, shadowDepth: 2);
             using var knob = new SolidBrush(ModTheme.TextOnAccent);
-            g.FillRectangle(knob, swRect.Right - 14, swRect.Y + 4, 8, swH - 10);
+            g.FillRectangle(knob, face.Right - 9, face.Y + 2, 7, Math.Max(6, face.Height - 4));
             TextRenderer.DrawText(
                 g, "ON", new Font("Consolas", 7.5f, FontStyle.Bold),
-                new Rectangle(swRect.X + 4, swRect.Y, 32, swH - 2),
+                new Rectangle(face.X, face.Y, face.Width - 10, face.Height),
                 ModTheme.TextOnAccent,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
         else
         {
             ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.TrackOff, ModTheme.BevelShadow, ModTheme.BevelLight, shadowDepth: 1);
+            Rectangle face = ModTheme.GetContentFaceRect(swRect, shadowDepth: 1);
             using var knob = new SolidBrush(ModTheme.TextMuted);
-            g.FillRectangle(knob, swRect.X + 5, swRect.Y + 5, 8, swH - 10);
+            g.FillRectangle(knob, face.X + 2, face.Y + 2, 7, Math.Max(6, face.Height - 4));
             TextRenderer.DrawText(
                 g, "OFF", new Font("Consolas", 7.5f, FontStyle.Bold),
-                new Rectangle(swRect.X + 14, swRect.Y, 34, swH),
+                new Rectangle(face.X + 10, face.Y, face.Width - 10, face.Height),
                 ModTheme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }

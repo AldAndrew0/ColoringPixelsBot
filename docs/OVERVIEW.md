@@ -74,3 +74,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
   * **Serie `26.6.X` — Multi-Gioco 2D (*Coloring Pixels*) + 3D (*Coloring Voxels*)**:
     * [v26.6.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.6.0.md) — **Major #6**: Supporto completo a *Coloring Voxels* (3D) con menu a tendina `GIOCO` in alto, 2 Mod Menu separati e `VoxelsIlPatcher` (`PB_VoxelHookV2`)
     * [v26.6.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.6.1.md) — UI/UX dinamica per gioco (Pietra Grafite + Smeraldo Voxel 3D), nuova icona app generica e icone dedicate nei singoli Mod Menu
+    * [v26.6.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.6.2.md) — Picker visivi a 1 click (quadratini colore evidenziatore con `×` e colori rari, icone griglia pennello, icone eventi) e tooltip `(i)` custom

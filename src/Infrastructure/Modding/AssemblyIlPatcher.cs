@@ -21,6 +21,7 @@ internal sealed class AssemblyIlPatcher
     private const string FieldHookV42         = "PB_HookV42";
     private const string FieldHookV43         = "PB_HookV43";
     private const string FieldHookV44         = "PB_HookV44";
+    private const string FieldHookV45         = "PB_HookV45";
     private const string FieldEngineMode      = "PB_EngineMode";
     private const string FieldEngineBudget    = "PB_EngineBudget";
     private const string FieldBrushRadius     = "PB_BrushRadius";
@@ -120,6 +121,7 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHookV42) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV43) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV44) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV45) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
                    clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
@@ -1286,7 +1288,7 @@ internal sealed class AssemblyIlPatcher
             ilE.Emit(OpCodes.Ldarg_0);
             ilE.Emit(OpCodes.Call, mFocus);
 
-            // 1.0b Legge pb_highlight_style.cfg -> PB_HighlightStyle (0..3) e aggiorna live se cambiato
+            // 1.0b Legge pb_highlight_style.cfg -> PB_HighlightStyle (0..5) e aggiorna live se cambiato
             ilE.Append(lblHighStyleChk);
             ilE.Emit(OpCodes.Call, fileExistsRef);
             ilE.Emit(OpCodes.Brfalse, lblHighStyleDef);
@@ -1301,7 +1303,7 @@ internal sealed class AssemblyIlPatcher
             ilE.Emit(OpCodes.Ldc_I4_0);
             ilE.Emit(OpCodes.Blt, lblHighStyleDef);
             ilE.Emit(OpCodes.Ldloc_0);
-            ilE.Emit(OpCodes.Ldc_I4_3);
+            ilE.Emit(OpCodes.Ldc_I4_5);
             ilE.Emit(OpCodes.Bgt, lblHighStyleDef);
             ilE.Emit(OpCodes.Br, lblHighStyleApply);
 
@@ -2247,34 +2249,56 @@ internal sealed class AssemblyIlPatcher
             ILProcessor ilH = mHighCol.Body.GetILProcessor();
             Instruction hcNot1 = ilH.Create(OpCodes.Ldloc_0);
             Instruction hcNot2 = ilH.Create(OpCodes.Ldloc_0);
+            Instruction hcNot3 = ilH.Create(OpCodes.Ldloc_0);
+            Instruction hcNot4 = ilH.Create(OpCodes.Ldloc_0);
             Instruction hcGrey = ilH.Create(OpCodes.Ldc_R4, 0.5f);
 
             ilH.Emit(OpCodes.Ldsfld, fldHighStyle);
             ilH.Emit(OpCodes.Stloc_0);
 
-            // Style 1: Ciano alto contrasto (0.28, 0.85, 0.92)
+            // Style 1: Ciano Elettrico (0.12, 0.90, 0.98)
             ilH.Emit(OpCodes.Ldloc_0);
             ilH.Emit(OpCodes.Ldc_I4_1);
             ilH.Emit(OpCodes.Bne_Un, hcNot1);
-            ilH.Emit(OpCodes.Ldc_R4, 0.28f);
-            ilH.Emit(OpCodes.Ldc_R4, 0.85f);
-            ilH.Emit(OpCodes.Ldc_R4, 0.92f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.12f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.90f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.98f);
             ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
             ilH.Emit(OpCodes.Ret);
 
-            // Style 2: Giallo Oro (0.95, 0.80, 0.25)
+            // Style 2: Magenta Neon (1.00, 0.18, 0.96)
             ilH.Append(hcNot1);
             ilH.Emit(OpCodes.Ldc_I4_2);
             ilH.Emit(OpCodes.Bne_Un, hcNot2);
-            ilH.Emit(OpCodes.Ldc_R4, 0.95f);
-            ilH.Emit(OpCodes.Ldc_R4, 0.80f);
-            ilH.Emit(OpCodes.Ldc_R4, 0.25f);
+            ilH.Emit(OpCodes.Ldc_R4, 1.00f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.18f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.96f);
             ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
             ilH.Emit(OpCodes.Ret);
 
-            // Style 3: Anteprima colore reale pastello (c * 0.55 + 0.45)
+            // Style 3: Lime Acido (0.61, 1.00, 0.10)
             ilH.Append(hcNot2);
             ilH.Emit(OpCodes.Ldc_I4_3);
+            ilH.Emit(OpCodes.Bne_Un, hcNot3);
+            ilH.Emit(OpCodes.Ldc_R4, 0.61f);
+            ilH.Emit(OpCodes.Ldc_R4, 1.00f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.10f);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Style 4: Viola UV (0.65, 0.30, 1.00)
+            ilH.Append(hcNot3);
+            ilH.Emit(OpCodes.Ldc_I4_4);
+            ilH.Emit(OpCodes.Bne_Un, hcNot4);
+            ilH.Emit(OpCodes.Ldc_R4, 0.65f);
+            ilH.Emit(OpCodes.Ldc_R4, 0.30f);
+            ilH.Emit(OpCodes.Ldc_R4, 1.00f);
+            ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+            ilH.Emit(OpCodes.Ret);
+
+            // Style 5: Anteprima colore reale pastello (c * 0.55 + 0.45)
+            ilH.Append(hcNot4);
+            ilH.Emit(OpCodes.Ldc_I4_5);
             ilH.Emit(OpCodes.Bne_Un, hcGrey);
 
             ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Brfalse, hcGrey);
@@ -2310,12 +2334,18 @@ internal sealed class AssemblyIlPatcher
             ReplaceHardcodedGreyWithHighlightCall(mUpdateGrayscale, mHighCol);
             ReplaceHardcodedGreyWithHighlightCall(mSetSingleCell, mHighCol);
 
-            // ── G. INSTALLA / AGGIORNA HOOK V4.4 (EVENTI STAGIONALI & ANTI-NEVE) ───
+            // ── G. INSTALLA / AGGIORNA HOOK V4.4 + V4.5 (EVENTI STAGIONALI + 6 COLORI EVIDENZIATORE) ───
             FieldDefinition? fldHookV44 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV44);
             if (fldHookV44 == null)
             {
                 fldHookV44 = new FieldDefinition(FieldHookV44, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
                 clickTest.Fields.Add(fldHookV44);
+            }
+            FieldDefinition? fldHookV45 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV45);
+            if (fldHookV45 == null)
+            {
+                fldHookV45 = new FieldDefinition(FieldHookV45, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV45);
             }
 
             MethodDefinition? existingReadSeas = clickTest.Methods.FirstOrDefault(m => m.Name == MethodReadSeasonal);

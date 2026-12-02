@@ -287,10 +287,18 @@ internal sealed class GameModService : IGameModService
 
         try
         {
-            int clamped = Math.Clamp(style, 0, 3);
+            int clamped = Math.Clamp(style, 0, 5);
             _ipc.WriteHighlightStyle(managedDir, clamped);
 
-            string label = clamped switch { 1 => "Ciano", 2 => "Giallo", 3 => "Anteprima", _ => "Grigio" };
+            string label = clamped switch
+            {
+                1 => "Ciano",
+                2 => "Magenta",
+                3 => "Lime",
+                4 => "Viola",
+                5 => "Anteprima",
+                _ => "Grigio"
+            };
             if (IsActiveHookReady(managedDir))
             {
                 statusMessage = $"Evidenzia: {label}";

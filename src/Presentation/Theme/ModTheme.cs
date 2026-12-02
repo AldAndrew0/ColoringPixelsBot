@@ -136,6 +136,30 @@ internal static class ModTheme
         g.FillRectangle(ink, rect.Right - 2, rect.Y + 2, 2, rect.Height - 4);
     }
 
+    /// <summary>
+    /// Restituisce il rettangolo esatto della faccia piana visibile interna a un box DrawPixelBevelBox,
+    /// garantendo centratura pixel-perfect di icone, griglie e testo sia in 2D sia sui blocchi estrusi 3D.
+    /// </summary>
+    public static Rectangle GetContentFaceRect(Rectangle rect, int shadowDepth = 2)
+    {
+        if (CurrentStyle == UiVisualStyle.Voxel3D)
+        {
+            int extrude = Math.Max(2, shadowDepth + 1);
+            int sideW   = Math.Min(4, Math.Max(2, extrude - 1));
+            int left    = rect.X + 4;
+            int top     = rect.Y + 4;
+            int right   = rect.Right - 2 - sideW;
+            int bottom  = rect.Bottom - 2 - extrude;
+            return new Rectangle(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
+
+        int l2 = rect.X + 4;
+        int t2 = rect.Y + 4;
+        int r2 = rect.Right - 4;
+        int b2 = rect.Bottom - 2 - Math.Max(1, shadowDepth);
+        return new Rectangle(l2, t2, Math.Max(1, r2 - l2), Math.Max(1, b2 - t2));
+    }
+
     private static void DrawVoxelBlockBox(
         Graphics g,
         Rectangle rect,

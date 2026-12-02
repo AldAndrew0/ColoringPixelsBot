@@ -73,9 +73,8 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.ViewClosing                  += OnViewClosing;
         _view.GameSelected                 += OnGameSelected;
         _view.ToggleNoErrorsRequested      += OnToggleNoErrors;
-        _view.ToggleHighlighterRequested   += OnToggleHighlighter;
+        _view.HighlightSwatchChanged       += OnHighlightSwatchChanged;
         _view.BrushRadiusChanged           += OnBrushRadiusChanged;
-        _view.HighlightStyleChanged        += OnHighlightStyleChanged;
         _view.SeasonalOverrideChanged      += OnSeasonalOverrideChanged;
         _view.FocusMissingPixelRequested   += OnFocusMissingPixel;
         _view.CompleteActiveColorRequested += OnCompleteActiveColor;
@@ -111,8 +110,8 @@ internal sealed class ModMenuPresenter : IDisposable
 
         _modStates = _modService.GetCurrentModStates();
         _view.SetModStates(_modStates);
+        _view.SetHighlightSelection(_modStates.HighlighterEnabled ? _modService.GetHighlightStyle() : -1);
         _view.SetBrushRadius(_modService.GetBrushRadius());
-        _view.SetHighlightStyle(_modService.GetHighlightStyle());
         _view.SetSeasonalOverride(_modService.GetSeasonalOverride());
     }
 
@@ -279,10 +278,42 @@ internal sealed class ModMenuPresenter : IDisposable
         ApplyInGameMods();
     }
 
-    private void OnToggleHighlighter()
+    private void OnHighlightSwatchChanged(int swatchCode)
     {
-        _modStates = _modStates with { HighlighterEnabled = !_modStates.HighlighterEnabled };
-        ApplyInGameMods();
+        if (swatchCode < 0)
+        {
+            _modStates = _modStates with { HighlighterEnabled = false };
+            _view.SetModStates(_modStates);
+            _view.SetHighlightSelection(-1);
+            if (_modService.SetModStates(_modStates, out _))
+            {
+                _sound.PlayClick();
+                _view.SetFooterText("Evidenziatore spento");
+            }
+            else
+            {
+                _sound.PlayStop();
+                _view.SetFooterText("Errore aggiornamento evidenziatore");
+            }
+            return;
+        }
+
+        bool okStyle = _modService.SetHighlightStyle(swatchCode, out string msg);
+        bool okFlag = true;
+        if (!_modStates.HighlighterEnabled)
+        {
+            _modStates = _modStates with { HighlighterEnabled = true };
+            _view.SetModStates(_modStates);
+            okFlag = _modService.SetModStates(_modStates, out _);
+        }
+
+        _view.SetHighlightSelection(swatchCode);
+        if (okStyle && okFlag)
+            _sound.PlayClick();
+        else
+            _sound.PlayStop();
+
+        _view.SetFooterText(msg);
     }
 
     private void ApplyInGameMods()
@@ -299,16 +330,6 @@ internal sealed class ModMenuPresenter : IDisposable
     private void OnBrushRadiusChanged(int radius)
     {
         if (_modService.SetBrushRadius(radius, out string msg))
-            _sound.PlayClick();
-        else
-            _sound.PlayStop();
-
-        _view.SetFooterText(msg);
-    }
-
-    private void OnHighlightStyleChanged(int style)
-    {
-        if (_modService.SetHighlightStyle(style, out string msg))
             _sound.PlayClick();
         else
             _sound.PlayStop();

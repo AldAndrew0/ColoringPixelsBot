@@ -65,7 +65,7 @@ internal sealed class GameStateIpcBridge
         try
         {
             if (int.TryParse(File.ReadAllText(path).Trim(), out int s))
-                return Math.Clamp(s, 0, 3);
+                return Math.Clamp(s, 0, 5);
         }
         catch { }
         return 0;
@@ -73,7 +73,7 @@ internal sealed class GameStateIpcBridge
 
     public void WriteHighlightStyle(string managedDir, int style)
     {
-        int clamped = Math.Clamp(style, 0, 3);
+        int clamped = Math.Clamp(style, 0, 5);
         string path = Path.Combine(managedDir, HighlightStyleFileName);
         if (clamped <= 0)
         {

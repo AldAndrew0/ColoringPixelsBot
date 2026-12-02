@@ -16,9 +16,8 @@ internal interface IModMenuView
     event Action? ViewClosing;
     event Action<GameTarget>? GameSelected;
     event Action? ToggleNoErrorsRequested;
-    event Action? ToggleHighlighterRequested;
+    event Action<int>? HighlightSwatchChanged;
     event Action<int>? BrushRadiusChanged;
-    event Action<int>? HighlightStyleChanged;
     event Action<int>? SeasonalOverrideChanged;
     event Action? FocusMissingPixelRequested;
     event Action? CompleteActiveColorRequested;
@@ -30,8 +29,8 @@ internal interface IModMenuView
     AppSettings ReadHotkeysFromView(AppSettings current);
     void SetActiveGame(GameTarget target);
     void SetModStates(ModStates states);
+    void SetHighlightSelection(int swatchCode);
     void SetBrushRadius(int radius);
-    void SetHighlightStyle(int style);
     void SetSeasonalOverride(int seasonalCode);
     void SetTelemetry(string grid, string colors, string pixel);
     void SetCalibrationStatus(string text, bool isReady);

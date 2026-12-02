@@ -28,10 +28,12 @@ internal sealed class VoxelsIlPatcher
     private const string FieldFocusIdx       = "PB_FocusIdx";
     private const string FieldHighlightStyle = "PB_HighlightStyle";
     private const string FieldLastSeasonal   = "PB_LastSeasonal";
-    private const string FieldHookV2         = "PB_VoxelHookV2";
+    private const string FieldHookV3         = "PB_VoxelHookV3";
     private const string FieldMatGray        = "PB_MatGray";
     private const string FieldMatCyan        = "PB_MatCyan";
-    private const string FieldMatYellow      = "PB_MatYellow";
+    private const string FieldMatMagenta     = "PB_MatMagenta";
+    private const string FieldMatLime        = "PB_MatLime";
+    private const string FieldMatViolet      = "PB_MatViolet";
 
     private const string MethodSyncFlags       = "PB_SyncFlags";
     private const string MethodExportState     = "PB_ExportState";
@@ -72,7 +74,7 @@ internal sealed class VoxelsIlPatcher
             if (builder == null)
                 return false;
 
-            return builder.Fields.Any(f => f.Name == FieldHookV2) &&
+            return builder.Fields.Any(f => f.Name == FieldHookV3) &&
                    builder.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    builder.Methods.Any(m => m.Name == MethodExportState) &&
                    builder.Methods.Any(m => m.Name == MethodInEngineStep) &&
@@ -198,10 +200,12 @@ internal sealed class VoxelsIlPatcher
                 FieldDefinition fldFocusIdx       = AddStaticField(FieldFocusIdx, trInt32);
                 FieldDefinition fldHighlightStyle = AddStaticField(FieldHighlightStyle, trInt32);
                 FieldDefinition fldLastSeasonal   = AddStaticField(FieldLastSeasonal, trInt32);
-                AddStaticField(FieldHookV2, trInt32);
+                AddStaticField(FieldHookV3, trInt32);
                 FieldDefinition fldMatGray        = AddStaticField(FieldMatGray, trMaterial);
                 FieldDefinition fldMatCyan        = AddStaticField(FieldMatCyan, trMaterial);
-                FieldDefinition fldMatYellow      = AddStaticField(FieldMatYellow, trMaterial);
+                FieldDefinition fldMatMagenta     = AddStaticField(FieldMatMagenta, trMaterial);
+                FieldDefinition fldMatLime        = AddStaticField(FieldMatLime, trMaterial);
+                FieldDefinition fldMatViolet      = AddStaticField(FieldMatViolet, trMaterial);
 
                 // Riferimenti campi/metodi nativi di Builder, CubeClickable, Camera, EventManager
                 FieldDefinition fClickableList = builder.Fields.First(f => f.Name == "clickableObjects");
@@ -291,7 +295,7 @@ internal sealed class VoxelsIlPatcher
                 // ── 3. PB_GetHighlightMaterial(Material, CubeClickable) : Material
                 var mGetHighMat = BuildGetHighlightMaterialMethod(
                     trMaterial, trInt32, cubeClickable,
-                    fldHighlighter, fldHighlightStyle, fldMatGray, fldMatCyan, fldMatYellow,
+                    fldHighlighter, fldHighlightStyle, fldMatGray, fldMatCyan, fldMatMagenta, fldMatLime, fldMatViolet,
                     mBuilderGetInst, fBaseMat, fMatsIncDef, fCubeCol,
                     fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, fnMatListCount, fnMatListItem);
                 builder.Methods.Add(mGetHighMat);
@@ -549,7 +553,8 @@ internal sealed class VoxelsIlPatcher
     private static MethodDefinition BuildGetHighlightMaterialMethod(
         TypeReference trMaterial, TypeReference trInt32, TypeDefinition cubeClickable,
         FieldDefinition fldHighlighter, FieldDefinition fldHighlightStyle,
-        FieldDefinition fldMatGray, FieldDefinition fldMatCyan, FieldDefinition fldMatYellow,
+        FieldDefinition fldMatGray, FieldDefinition fldMatCyan, FieldDefinition fldMatMagenta,
+        FieldDefinition fldMatLime, FieldDefinition fldMatViolet,
         MethodDefinition mBuilderGetInst, FieldDefinition fBaseMat, FieldDefinition fMatsIncDef,
         FieldDefinition fCubeCol,
         MethodReference fnObjBool, MethodReference fnMatCtor, MethodReference fnMatSetCol,
@@ -572,6 +577,8 @@ internal sealed class VoxelsIlPatcher
         var lblStyle1   = il.Create(OpCodes.Ldsfld, fldHighlightStyle);
         var lblStyle2   = il.Create(OpCodes.Ldsfld, fldHighlightStyle);
         var lblStyle3   = il.Create(OpCodes.Ldsfld, fldHighlightStyle);
+        var lblStyle4   = il.Create(OpCodes.Ldsfld, fldHighlightStyle);
+        var lblStyle5   = il.Create(OpCodes.Ldsfld, fldHighlightStyle);
 
         // if (!PB_Highlighter || cube == null) return fallback;
         il.Append(il.Create(OpCodes.Ldsfld, fldHighlighter));
@@ -590,32 +597,48 @@ internal sealed class VoxelsIlPatcher
         il.Append(il.Create(OpCodes.Call, fnObjBool));
         il.Append(il.Create(OpCodes.Brfalse, lblFallback));
 
-        // Style 0: Grigio highlight (cool bright slate-silver)
+        // Style 0: Grigio
         il.Append(il.Create(OpCodes.Ldsfld, fldHighlightStyle));
         il.Append(il.Create(OpCodes.Brtrue, lblStyle1));
-        EmitLazyColorMat(il, vBuilder, vMat, fldMatGray, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.68f, 0.75f, 0.86f);
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatGray, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.66f, 0.72f, 0.80f);
         il.Append(il.Create(OpCodes.Ldsfld, fldMatGray));
         il.Append(il.Create(OpCodes.Ret));
 
-        // Style 1: Ciano
+        // Style 1: Ciano Elettrico
         il.Append(lblStyle1);
         il.Append(il.Create(OpCodes.Ldc_I4_1));
         il.Append(il.Create(OpCodes.Bne_Un, lblStyle2));
-        EmitLazyColorMat(il, vBuilder, vMat, fldMatCyan, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.18f, 0.86f, 0.98f);
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatCyan, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.12f, 0.90f, 0.98f);
         il.Append(il.Create(OpCodes.Ldsfld, fldMatCyan));
         il.Append(il.Create(OpCodes.Ret));
 
-        // Style 2: Giallo
+        // Style 2: Magenta Neon
         il.Append(lblStyle2);
         il.Append(il.Create(OpCodes.Ldc_I4_2));
         il.Append(il.Create(OpCodes.Bne_Un, lblStyle3));
-        EmitLazyColorMat(il, vBuilder, vMat, fldMatYellow, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.98f, 0.86f, 0.22f);
-        il.Append(il.Create(OpCodes.Ldsfld, fldMatYellow));
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatMagenta, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 1.00f, 0.18f, 0.96f);
+        il.Append(il.Create(OpCodes.Ldsfld, fldMatMagenta));
         il.Append(il.Create(OpCodes.Ret));
 
-        // Style 3: Anteprima (Builder.matsIncorrectDefault[cube.colIndex])
+        // Style 3: Lime Acido
         il.Append(lblStyle3);
         il.Append(il.Create(OpCodes.Ldc_I4_3));
+        il.Append(il.Create(OpCodes.Bne_Un, lblStyle4));
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatLime, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.61f, 1.00f, 0.10f);
+        il.Append(il.Create(OpCodes.Ldsfld, fldMatLime));
+        il.Append(il.Create(OpCodes.Ret));
+
+        // Style 4: Viola UV
+        il.Append(lblStyle4);
+        il.Append(il.Create(OpCodes.Ldc_I4_4));
+        il.Append(il.Create(OpCodes.Bne_Un, lblStyle5));
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatViolet, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.65f, 0.30f, 1.00f);
+        il.Append(il.Create(OpCodes.Ldsfld, fldMatViolet));
+        il.Append(il.Create(OpCodes.Ret));
+
+        // Style 5: Anteprima (Builder.matsIncorrectDefault[cube.colIndex])
+        il.Append(lblStyle5);
+        il.Append(il.Create(OpCodes.Ldc_I4_5));
         il.Append(il.Create(OpCodes.Bne_Un, lblFallback));
 
         il.Append(il.Create(OpCodes.Ldloc, vBuilder));
@@ -1478,8 +1501,8 @@ internal sealed class VoxelsIlPatcher
         il.Append(il.Create(OpCodes.Call, fnFileExists));
         il.Append(il.Create(OpCodes.Stsfld, fldHighlighter));
 
-        // PB_HighlightStyle from pb_highlight_style.cfg
-        EmitReadClampedIntCfg(il, vManaged, vPath, vParsed, HighlightStyleFileName, fldHighlightStyle, 0, 3,
+        // PB_HighlightStyle from pb_highlight_style.cfg (0..5)
+        EmitReadClampedIntCfg(il, vManaged, vPath, vParsed, HighlightStyleFileName, fldHighlightStyle, 0, 5,
             fnPathComb, fnFileExists, fnFileRead, fnStrTrim, fnIntParse);
 
         // PB_BrushRadius from pb_brush.cfg

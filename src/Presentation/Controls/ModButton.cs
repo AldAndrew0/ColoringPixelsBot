@@ -78,12 +78,12 @@ internal sealed class ModButton : Control
         var boxRect = new Rectangle(0, _pressed ? 1 : 0, Width, Height - (_pressed ? 1 : 0));
         ModTheme.DrawPixelBevelBox(g, boxRect, fill, light, shadow, shadowDepth: depth);
 
-        var textRect = new Rectangle(2, _pressed ? 2 : 0, Width - 4, Height - depth);
+        Rectangle face = ModTheme.GetContentFaceRect(boxRect, shadowDepth: depth);
         TextRenderer.DrawText(
             g,
             Text,
             Font,
-            textRect,
+            face,
             txtCol,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
