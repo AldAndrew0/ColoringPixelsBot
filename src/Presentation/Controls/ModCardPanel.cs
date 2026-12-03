@@ -37,5 +37,8 @@ internal sealed class ModCardPanel : Panel
             ModTheme.BevelLight,
             ModTheme.BevelShadow,
             shadowDepth: ModTheme.CurrentStyle == UiVisualStyle.Voxel3D ? 3 : 2);
+
+        if (ModTheme.CurrentStyle == UiVisualStyle.WoolLoop)
+            ModTheme.DrawWoolCornerPins(e.Graphics, ClientRectangle);
     }
 }

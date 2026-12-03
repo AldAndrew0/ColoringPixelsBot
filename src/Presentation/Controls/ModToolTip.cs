@@ -83,12 +83,31 @@ internal sealed class InfoBadge : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        bool is3D = ModTheme.CurrentStyle == UiVisualStyle.Voxel3D;
+        bool is3D   = ModTheme.CurrentStyle == UiVisualStyle.Voxel3D;
+        bool isWool = ModTheme.CurrentStyle == UiVisualStyle.WoolLoop;
 
         Color fillCol   = _hovered ? ModTheme.Accent : ModTheme.TrackOff;
         Color lightCol  = _hovered ? ModTheme.AccentLight : ModTheme.BevelLight;
         Color shadowCol = _hovered ? ModTheme.AccentShadow : ModTheme.BevelShadow;
         Color txtCol    = _hovered ? ModTheme.TextOnAccent : ModTheme.TextMuted;
+
+        if (isWool)
+        {
+            var prev = g.SmoothingMode;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var fill = new SolidBrush(fillCol))
+                g.FillEllipse(fill, 1, 1, Width - 3, Height - 3);
+            using (var rim = new Pen(_hovered ? ModTheme.AccentLight : ModTheme.Hairline, 1.3f))
+                g.DrawEllipse(rim, 1, 1, Width - 3, Height - 3);
+            g.SmoothingMode = prev;
+
+            TextRenderer.DrawText(
+                g, "i", BadgeFont,
+                new Rectangle(0, 0, Width, Height - 1),
+                txtCol,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
 
         // Mini blocco smussato coerente col tema (tondo-pixel in 2D, mini-cubo in 3D)
         using (var ink = new SolidBrush(ModTheme.PixelBorder))

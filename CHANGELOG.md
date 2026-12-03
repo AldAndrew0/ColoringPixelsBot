@@ -8,6 +8,14 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.7.1] - 2026-12-03 — [Scheda Completa](docs/releases/v26.7.1.md)
+
+### Added & Fixed
+- **Fix Animazione su Livelli Giganti *WooLoop* (`PB_WooLoopHookV5`, 14/14 metodi IL verificati)**: integrazione di `ManageDynamicRopeGenerators()` durante l'animazione live (chunk statici da 600 punti per non superare mai il limite Unity `UInt16` di 65.535 vertici), auto-scaling su fili > 3000 punti e pulizia pulita dei chunk temporanei in caso di stop manuale.
+- **Stile UI/UX Dedicato *WooLoop* (`UiVisualStyle.WoolLoop`)**: nuova palette *Warm Wool Loom* (Noce Scuro + Lana Corallo), card arrotondate con 4 micro-pioli metallici negli angoli, toggle con mini-gomitolo e rocchetto circolare, barra avanzamento a filo intrecciato, badge `(i)` rotondi, icona gomitolo dedicata accanto a `MOD WOOLOOP` e finestra compatta (`514px`) senza spazi vuoti.
+
+---
+
 ## [26.7.0] - 2026-12-02 — [Scheda Completa](docs/releases/v26.7.0.md)
 
 ### Added & Changed

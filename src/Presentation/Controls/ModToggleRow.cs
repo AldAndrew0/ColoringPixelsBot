@@ -53,13 +53,20 @@ internal sealed class ModToggleRow : Control
         using (var bg = new SolidBrush(_hovered ? ModTheme.SurfaceHover : ModTheme.Surface))
             g.FillRectangle(bg, 0, 0, Width, Height);
 
-        // Indicatore stato a sinistra: cubo 3D isometrico in Voxel3D, barra pixel in Pixel2D
+        // Indicatore stato a sinistra: cubo 3D in Voxel3D, gomitolo lana in WoolLoop, barra pixel in Pixel2D
         if (ModTheme.CurrentStyle == UiVisualStyle.Voxel3D)
         {
             if (_checked)
                 ModTheme.DrawMiniVoxelCube(g, 7, (Height - 12) / 2, 12, ModTheme.AccentLight, ModTheme.Accent, ModTheme.AccentShadow);
             else
                 ModTheme.DrawMiniVoxelCube(g, 7, (Height - 12) / 2, 12, ModTheme.BevelLight, ModTheme.SurfaceHover, ModTheme.BevelShadow);
+        }
+        else if (ModTheme.CurrentStyle == UiVisualStyle.WoolLoop)
+        {
+            if (_checked)
+                ModTheme.DrawMiniYarnBall(g, 8, (Height - 13) / 2, 12, ModTheme.Accent, ModTheme.AccentLight, ModTheme.AccentShadow);
+            else
+                ModTheme.DrawMiniYarnBall(g, 8, (Height - 13) / 2, 12, ModTheme.SurfaceHover, ModTheme.BevelLight, ModTheme.BevelShadow);
         }
         else if (_checked)
         {
@@ -68,7 +75,7 @@ internal sealed class ModToggleRow : Control
         }
 
         // Etichetta voce
-        int textX = ModTheme.CurrentStyle == UiVisualStyle.Voxel3D ? 25 : 14;
+        int textX = ModTheme.CurrentStyle == UiVisualStyle.Pixel2D ? 14 : 26;
         Rectangle textRect = new Rectangle(textX, 0, Width - 82 - (textX - 14), Height);
         TextRenderer.DrawText(
             g,
@@ -89,11 +96,25 @@ internal sealed class ModToggleRow : Control
         {
             ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.Accent, ModTheme.AccentLight, ModTheme.AccentShadow, shadowDepth: 2);
             Rectangle face = ModTheme.GetContentFaceRect(swRect, shadowDepth: 2);
-            using var knob = new SolidBrush(ModTheme.TextOnAccent);
-            g.FillRectangle(knob, face.Right - 9, face.Y + 2, 7, Math.Max(6, face.Height - 4));
+            if (ModTheme.CurrentStyle == UiVisualStyle.WoolLoop)
+            {
+                var prev = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                int d = Math.Max(8, face.Height - 4);
+                int kx = face.Right - d - 2;
+                int ky = face.Y + (face.Height - d) / 2;
+                using (var knob = new SolidBrush(ModTheme.TextOnAccent)) g.FillEllipse(knob, kx, ky, d, d);
+                using (var hole = new SolidBrush(ModTheme.AccentLight)) g.FillEllipse(hole, kx + d / 2 - 1, ky + d / 2 - 1, 3, 3);
+                g.SmoothingMode = prev;
+            }
+            else
+            {
+                using var knob = new SolidBrush(ModTheme.TextOnAccent);
+                g.FillRectangle(knob, face.Right - 9, face.Y + 2, 7, Math.Max(6, face.Height - 4));
+            }
             TextRenderer.DrawText(
                 g, "ON", new Font("Consolas", 7.5f, FontStyle.Bold),
-                new Rectangle(face.X, face.Y, face.Width - 10, face.Height),
+                new Rectangle(face.X, face.Y, face.Width - 11, face.Height),
                 ModTheme.TextOnAccent,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
@@ -101,11 +122,25 @@ internal sealed class ModToggleRow : Control
         {
             ModTheme.DrawPixelBevelBox(g, swRect, ModTheme.TrackOff, ModTheme.BevelShadow, ModTheme.BevelLight, shadowDepth: 1);
             Rectangle face = ModTheme.GetContentFaceRect(swRect, shadowDepth: 1);
-            using var knob = new SolidBrush(ModTheme.TextMuted);
-            g.FillRectangle(knob, face.X + 2, face.Y + 2, 7, Math.Max(6, face.Height - 4));
+            if (ModTheme.CurrentStyle == UiVisualStyle.WoolLoop)
+            {
+                var prev = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                int d = Math.Max(8, face.Height - 4);
+                int kx = face.X + 2;
+                int ky = face.Y + (face.Height - d) / 2;
+                using (var knob = new SolidBrush(ModTheme.TextMuted)) g.FillEllipse(knob, kx, ky, d, d);
+                using (var hole = new SolidBrush(ModTheme.TrackOff)) g.FillEllipse(hole, kx + d / 2 - 1, ky + d / 2 - 1, 3, 3);
+                g.SmoothingMode = prev;
+            }
+            else
+            {
+                using var knob = new SolidBrush(ModTheme.TextMuted);
+                g.FillRectangle(knob, face.X + 2, face.Y + 2, 7, Math.Max(6, face.Height - 4));
+            }
             TextRenderer.DrawText(
                 g, "OFF", new Font("Consolas", 7.5f, FontStyle.Bold),
-                new Rectangle(face.X + 10, face.Y, face.Width - 10, face.Height),
+                new Rectangle(face.X + 11, face.Y, face.Width - 11, face.Height),
                 ModTheme.TextMuted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }

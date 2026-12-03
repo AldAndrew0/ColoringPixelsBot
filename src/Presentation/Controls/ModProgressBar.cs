@@ -63,6 +63,32 @@ internal sealed class ModProgressBar : Control
                     g.FillRectangle(sh, x, Height - 4, w, 2);
                 }
             }
+            else if (ModTheme.CurrentStyle == UiVisualStyle.WoolLoop)
+            {
+                // Filo di lana intrecciato con piolino lucido in punta
+                var prev = g.SmoothingMode;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var cordRect = new RectangleF(2.5f, 2f, Math.Max(5f, fillW - 1f), Height - 4.5f);
+                using (var path = ModTheme.CreateRoundedRectPath(cordRect, 3f))
+                using (var fill = new SolidBrush(ModTheme.Accent))
+                    g.FillPath(fill, path);
+
+                using (var twistPen = new Pen(ModTheme.AccentShadow, 1.4f))
+                using (var hiPen = new Pen(ModTheme.AccentLight, 1.0f))
+                {
+                    for (float x = cordRect.X + 4; x < cordRect.Right - 3; x += 8f)
+                    {
+                        g.DrawLine(twistPen, x, cordRect.Y + 0.5f, x - 3f, cordRect.Bottom - 0.5f);
+                        g.DrawLine(hiPen, x + 2.5f, cordRect.Y + 0.5f, x - 0.5f, cordRect.Bottom - 0.5f);
+                    }
+                }
+
+                // Piolino metallico in punta al filo
+                float tipX = Math.Max(cordRect.X, cordRect.Right - 4.5f);
+                using (var pinBr = new SolidBrush(ModTheme.Text))
+                    g.FillEllipse(pinBr, tipX, cordRect.Y + 0.5f, 4f, Math.Max(4f, cordRect.Height - 1f));
+                g.SmoothingMode = prev;
+            }
             else
             {
                 using var fill = new SolidBrush(ModTheme.Accent);

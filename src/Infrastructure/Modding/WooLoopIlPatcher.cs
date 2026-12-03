@@ -40,7 +40,7 @@ internal sealed class WooLoopIlPatcher
     private const string FieldTailCount      = "PB_TailCount";
     private const string FieldHasSpoolPos    = "PB_HasSpoolPos";
     private const string FieldActiveSpoolPos = "PB_ActiveSpoolPos";
-    private const string FieldHookV4         = "PB_WooLoopHookV4";
+    private const string FieldHookV5         = "PB_WooLoopHookV5";
 
     private const string MethodSyncFlags     = "PB_SyncFlags";
     private const string MethodExportState   = "PB_ExportState";
@@ -80,7 +80,7 @@ internal sealed class WooLoopIlPatcher
             if (rm == null)
                 return false;
 
-            return rm.Fields.Any(f => f.Name == FieldHookV4) &&
+            return rm.Fields.Any(f => f.Name == FieldHookV5) &&
                    rm.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    rm.Methods.Any(m => m.Name == MethodExportState) &&
                    rm.Methods.Any(m => m.Name == MethodInEngineStep) &&
@@ -193,6 +193,7 @@ internal sealed class WooLoopIlPatcher
                 MethodReference fnObjBool    = mod.ImportReference(tdObj.Methods.First(m => m.Name == "op_Implicit" && m.Parameters.Count == 1));
                 MethodReference fnObjDestroy = mod.ImportReference(tdObj.Methods.First(m => m.Name == "Destroy" && m.Parameters.Count == 1));
                 MethodReference fnGetTrans   = mod.ImportReference(tdComp.Methods.First(m => m.Name == "get_transform"));
+                MethodReference fnGetGo      = mod.ImportReference(tdComp.Methods.First(m => m.Name == "get_gameObject"));
                 MethodReference fnSetPos     = mod.ImportReference(tdTrans.Methods.First(m => m.Name == "set_position"));
                 MethodReference fnVec3Ctor3  = mod.ImportReference(tdVec3.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 3));
                 FieldReference fVec2X        = mod.ImportReference(tdVec2.Fields.First(f => f.Name == "x"));
@@ -215,6 +216,7 @@ internal sealed class WooLoopIlPatcher
                 FieldDefinition fRmStaticIdx       = ropeMgr.Fields.First(f => f.Name == "currentStaticIndex");
                 FieldDefinition fRmLastStaticIdx   = ropeMgr.Fields.First(f => f.Name == "lastStaticPointIndex");
                 FieldDefinition fRmMainMeshGen     = ropeMgr.Fields.First(f => f.Name == "mainMeshGenerator");
+                FieldDefinition fRmMeshGens        = ropeMgr.Fields.First(f => f.Name == "meshGenerators");
                 FieldDefinition fRmHasTouchedPin   = ropeMgr.Fields.First(f => f.Name == "hasTouchedAPin");
                 FieldDefinition fRmFailed          = ropeMgr.Fields.First(f => f.Name == "failed");
                 FieldDefinition fRmWrongPin        = ropeMgr.Fields.First(f => f.Name == "currentlyTouchingWrongPin");
@@ -227,10 +229,12 @@ internal sealed class WooLoopIlPatcher
                 MethodDefinition mRmCycleRoute     = ropeMgr.Methods.First(m => m.Name == "CycleSelectedRoute" && m.Parameters.Count == 2);
                 MethodDefinition mRmRefreshAll     = ropeMgr.Methods.First(m => m.Name == "RefreshAllGraphics" && m.Parameters.Count == 1);
                 MethodDefinition mRmRefreshRope    = ropeMgr.Methods.First(m => m.Name == "RefreshRope" && m.Parameters.Count == 0);
+                MethodDefinition mRmManageDyn      = ropeMgr.Methods.First(m => m.Name == "ManageDynamicRopeGenerators" && m.Parameters.Count == 0);
                 MethodDefinition mRmGetVisZ        = ropeMgr.Methods.First(m => m.Name == "GetVisualZPos" && m.Parameters.Count == 2);
 
                 FieldDefinition fMgStartIdx        = meshGen.Fields.First(f => f.Name == "startIndex");
                 FieldDefinition fMgEndIdx          = meshGen.Fields.First(f => f.Name == "endIndex");
+                FieldDefinition fMgRopeId          = meshGen.Fields.First(f => f.Name == "ropeId");
 
                 MethodDefinition mPinSpGetInst     = pinSpawn.Methods.First(m => m.Name == "get_Inst");
                 MethodDefinition mPinSpRefresh     = pinSpawn.Methods.First(m => m.Name == "RefreshPinColours");
@@ -287,6 +291,7 @@ internal sealed class WooLoopIlPatcher
                 EnsureInternalAccess(eventData);
                 EnsureInternalAccess(fMgStartIdx);
                 EnsureInternalAccess(fMgEndIdx);
+                EnsureInternalAccess(fMgRopeId);
                 EnsureInternalAccess(mPinSpGetInst);
                 EnsureInternalAccess(mPinSpRefresh);
                 EnsureInternalAccess(mInstSpGetInst);
@@ -319,9 +324,15 @@ internal sealed class WooLoopIlPatcher
                 MethodReference fnRopeCtor   = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 0));
                 MethodReference fnRopeClear  = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "Clear"));
                 MethodReference fnRopeAdd    = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "Add"));
-                MethodReference fnRopeCount  = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "get_Count"));
-                MethodReference fnRopeItem   = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "get_Item"));
-                MethodReference fnRopeRemRng = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "RemoveRange" && m.Parameters.Count == 2));
+                MethodReference fnRopeCount   = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "get_Count"));
+                MethodReference fnRopeItem    = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "get_Item"));
+                MethodReference fnRopeSetItem = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "set_Item"));
+                MethodReference fnRopeRemRng  = MakeGenericMethodRef(mod, listRopePtType, tdListGeneric.Methods.First(m => m.Name == "RemoveRange" && m.Parameters.Count == 2));
+
+                var listMgType = (GenericInstanceType)fRmMeshGens.FieldType;
+                MethodReference fnMgListCount = MakeGenericMethodRef(mod, listMgType, tdListGeneric.Methods.First(m => m.Name == "get_Count"));
+                MethodReference fnMgListItem  = MakeGenericMethodRef(mod, listMgType, tdListGeneric.Methods.First(m => m.Name == "get_Item"));
+                MethodReference fnMgListRemAt = MakeGenericMethodRef(mod, listMgType, tdListGeneric.Methods.First(m => m.Name == "RemoveAt"));
 
                 var listIntType = new GenericInstanceType(trListGeneric);
                 listIntType.GenericArguments.Add(trInt32);
@@ -369,7 +380,7 @@ internal sealed class WooLoopIlPatcher
                 FieldDefinition fldTailCount      = AddStaticField(FieldTailCount, trInt32);
                 FieldDefinition fldHasSpoolPos    = AddStaticField(FieldHasSpoolPos, trBool);
                 FieldDefinition fldActiveSpoolPos = AddStaticField(FieldActiveSpoolPos, trVec3);
-                AddStaticField(FieldHookV4, trInt32);
+                AddStaticField(FieldHookV5, trInt32);
 
                 // ── 1. PB_ReadSeasonalOverride() : int ────────────────────────
                 var mReadSeasonal = BuildReadSeasonalMethod(
@@ -428,11 +439,11 @@ internal sealed class WooLoopIlPatcher
                     fldPendingPoints, fldPendingSteps, fldPendingSpools, fldPendingIdx, fldPendingRoute,
                     fldPauseFrames, fldTailCount, fldHasSpoolPos,
                     mClsGetInst, mClsCheckGameOver, fClsSaveData, fSaveRoutesDone,
-                    fRmSelectedRoute, fRmCurrInst, fRmRope, fRmStaticIdx, fRmLastStaticIdx,
-                    fRmHasTouchedPin, fRmStartPin, fRmCorrectPin, fRmIgnoreMouse,
+                    fRmSelectedRoute, fRmCurrInst, fRmRope, fRmHasTouchedPin,
+                    fRmStartPin, fRmCorrectPin, fRmIgnoreMouse,
                     mRmCloseRope, mRmCycleRoute, mRmRefreshAll,
                     mMcGetInst, mMcSetLifted,
-                    fnObjBool, fnRopeClear, fnRopeAdd, fnRopeCount, fnRopeItem);
+                    fnObjBool, fnRopeClear, fnRopeAdd, fnRopeCount, fnRopeItem, fnRopeSetItem);
                 ropeMgr.Methods.Add(mCloseAnim);
 
                 // ── 8. PB_DriveVirtualCursor(MouseCursor) : bool ──────────────
@@ -444,17 +455,18 @@ internal sealed class WooLoopIlPatcher
                 // ── 9. PB_InEngineStep() : void ───────────────────────────────
                 var mInEngineStep = BuildInEngineStepMethod(
                     trVoid, trInt32, trSingle, trVec3, trString,
-                    clsType, pinSpawn, instSpawn, ropePt,
+                    clsType, pinSpawn, instSpawn, meshGen, ropePt,
                     fldEngineMode, fldEngineBudget, fldPendingPoints, fldPendingSteps, fldPendingSpools,
                     fldPendingIdx, fldPendingRoute, fldPauseFrames, fldTailCount, fldHasSpoolPos, fldActiveSpoolPos,
                     mClsGetInst, fClsGameOver,
                     fRmSelectedRoute, fRmCurrInst, fRmRope, fRmStaticIdx, fRmLastStaticIdx,
-                    fRmMainMeshGen, fRmHasTouchedPin, fRmFailed, fRmWrongPin,
-                    fMgStartIdx, fMgEndIdx, fRpStuck, fRpPos, fRpVisPos, fRpPin,
-                    mRmRefreshRope, mRmRefreshAll, mRmGetVisZ, mBuildPoints, mCloseAnim,
+                    fRmMainMeshGen, fRmMeshGens, fRmHasTouchedPin, fRmFailed, fRmWrongPin,
+                    fMgStartIdx, fMgEndIdx, fMgRopeId, fRpStuck, fRpPos, fRpVisPos, fRpPin,
+                    mRmRefreshRope, mRmRefreshAll, mRmManageDyn, mRmGetVisZ, mBuildPoints, mCloseAnim,
                     mPinSpGetInst, mPinSpRefresh, mInstSpGetInst, mInstSpRefresh,
                     mSerToVec3, mVec3ToSer, fVec3X, fVec3Y, fnVec3Ctor3,
-                    fnObjBool, fnRopeClear, fnRopeAdd, fnRopeCount, fnRopeItem, fnRopeRemRng,
+                    fnObjBool, fnObjDestroy, fnGetGo, fnRopeClear, fnRopeAdd, fnRopeCount, fnRopeItem, fnRopeRemRng,
+                    fnMgListCount, fnMgListItem, fnMgListRemAt,
                     fnIntListItem, fnVecListItem,
                     fnDataPath, fnPathComb, fnFileExists, fnFileDelete);
                 ropeMgr.Methods.Add(mInEngineStep);
@@ -1852,24 +1864,25 @@ internal sealed class WooLoopIlPatcher
         FieldDefinition fldPendingIdx, FieldDefinition fldPendingRoute,
         FieldDefinition fldPauseFrames, FieldDefinition fldTailCount, FieldDefinition fldHasSpoolPos,
         MethodDefinition mClsGetInst, MethodDefinition mClsCheckGameOver, FieldDefinition fClsSaveData, FieldDefinition fSaveRoutesDone,
-        FieldDefinition fRmSelectedRoute, FieldDefinition fRmCurrInst, FieldDefinition fRmRope,
-        FieldDefinition fRmStaticIdx, FieldDefinition fRmLastStaticIdx, FieldDefinition fRmHasTouchedPin,
+        FieldDefinition fRmSelectedRoute, FieldDefinition fRmCurrInst, FieldDefinition fRmRope, FieldDefinition fRmHasTouchedPin,
         FieldDefinition fRmStartPin, FieldDefinition fRmCorrectPin, FieldDefinition fRmIgnoreMouse,
         MethodDefinition mRmCloseRope, MethodDefinition mRmCycleRoute, MethodDefinition mRmRefreshAll,
         MethodDefinition mMcGetInst, MethodDefinition mMcSetLifted,
         MethodReference fnObjBool, MethodReference fnRopeClear, MethodReference fnRopeAdd,
-        MethodReference fnRopeCount, MethodReference fnRopeItem)
+        MethodReference fnRopeCount, MethodReference fnRopeItem, MethodReference fnRopeSetItem)
     {
         var m = new MethodDefinition(MethodCloseAnim, MethodAttributes.Public, trBool);
         m.Body.InitLocals = true;
-        var vCls = new VariableDefinition(clsType);
-        var vMc  = new VariableDefinition(mouseCur);
-        var vI   = new VariableDefinition(trInt32);
-        var vCnt = new VariableDefinition(trInt32);
+        var vCls    = new VariableDefinition(clsType);
+        var vMc     = new VariableDefinition(mouseCur);
+        var vI      = new VariableDefinition(trInt32);
+        var vCnt    = new VariableDefinition(trInt32);
+        var vCurCnt = new VariableDefinition(trInt32);
         m.Body.Variables.Add(vCls);
         m.Body.Variables.Add(vMc);
         m.Body.Variables.Add(vI);
         m.Body.Variables.Add(vCnt);
+        m.Body.Variables.Add(vCurCnt);
 
         var il = m.Body.GetILProcessor();
         var lblRetFalse = il.Create(OpCodes.Ldc_I4_0);
@@ -1883,29 +1896,45 @@ internal sealed class WooLoopIlPatcher
         il.Append(il.Create(OpCodes.Ldsfld, fldPendingPoints));
         il.Append(il.Create(OpCodes.Brfalse, lblRetFalse));
 
-        // Copia tutti i RopePoint reali (con pin ID autentici su nodi iniziale/finale!) in this.rope
-        il.Append(il.Create(OpCodes.Ldarg_0));
-        il.Append(il.Create(OpCodes.Ldfld, fRmRope));
-        il.Append(il.Create(OpCodes.Callvirt, fnRopeClear));
-
+        // Ripristina in-place tutti i RopePoint reali (preservando currentStaticIndex e i chunk già creati!)
         il.Append(il.Create(OpCodes.Ldsfld, fldPendingPoints));
         il.Append(il.Create(OpCodes.Callvirt, fnRopeCount));
         il.Append(il.Create(OpCodes.Stloc, vCnt));
 
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldfld, fRmRope));
+        il.Append(il.Create(OpCodes.Callvirt, fnRopeCount));
+        il.Append(il.Create(OpCodes.Stloc, vCurCnt));
+
         var lblCopyChk  = il.Create(OpCodes.Ldloc, vI);
-        var lblCopyBody = il.Create(OpCodes.Ldarg_0);
+        var lblCopyBody = il.Create(OpCodes.Ldloc, vI);
+        var lblCopyAdd  = il.Create(OpCodes.Ldarg_0);
+        var lblCopyNext = il.Create(OpCodes.Ldloc, vI);
         il.Append(il.Create(OpCodes.Ldc_I4_0));
         il.Append(il.Create(OpCodes.Stloc, vI));
         il.Append(il.Create(OpCodes.Br, lblCopyChk));
 
         il.Append(lblCopyBody);
+        il.Append(il.Create(OpCodes.Ldloc, vCurCnt));
+        il.Append(il.Create(OpCodes.Bge, lblCopyAdd));
+
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldfld, fRmRope));
+        il.Append(il.Create(OpCodes.Ldloc, vI));
+        il.Append(il.Create(OpCodes.Ldsfld, fldPendingPoints));
+        il.Append(il.Create(OpCodes.Ldloc, vI));
+        il.Append(il.Create(OpCodes.Callvirt, fnRopeItem));
+        il.Append(il.Create(OpCodes.Callvirt, fnRopeSetItem));
+        il.Append(il.Create(OpCodes.Br, lblCopyNext));
+
+        il.Append(lblCopyAdd);
         il.Append(il.Create(OpCodes.Ldfld, fRmRope));
         il.Append(il.Create(OpCodes.Ldsfld, fldPendingPoints));
         il.Append(il.Create(OpCodes.Ldloc, vI));
         il.Append(il.Create(OpCodes.Callvirt, fnRopeItem));
         il.Append(il.Create(OpCodes.Callvirt, fnRopeAdd));
 
-        il.Append(il.Create(OpCodes.Ldloc, vI));
+        il.Append(lblCopyNext);
         il.Append(il.Create(OpCodes.Ldc_I4_1));
         il.Append(il.Create(OpCodes.Add));
         il.Append(il.Create(OpCodes.Stloc, vI));
@@ -1914,13 +1943,7 @@ internal sealed class WooLoopIlPatcher
         il.Append(il.Create(OpCodes.Ldloc, vCnt));
         il.Append(il.Create(OpCodes.Blt, lblCopyBody));
 
-        il.Append(il.Create(OpCodes.Ldarg_0));
-        il.Append(il.Create(OpCodes.Ldc_I4_0));
-        il.Append(il.Create(OpCodes.Stfld, fRmStaticIdx));
-        il.Append(il.Create(OpCodes.Ldarg_0));
-        il.Append(il.Create(OpCodes.Ldc_I4_0));
-        il.Append(il.Create(OpCodes.Stfld, fRmLastStaticIdx));
-
+        // CloseRope() lega tutti i chunk dinamici (ropeId == -1) e chiude il tratto finale [currentStaticIndex..end]!
         il.Append(il.Create(OpCodes.Ldarg_0));
         il.Append(il.Create(OpCodes.Call, mRmCloseRope));
 
@@ -2037,25 +2060,26 @@ internal sealed class WooLoopIlPatcher
 
     private static MethodDefinition BuildInEngineStepMethod(
         TypeReference trVoid, TypeReference trInt32, TypeReference trSingle, TypeReference trVec3, TypeReference trString,
-        TypeDefinition clsType, TypeDefinition pinSpawn, TypeDefinition instSpawn, TypeDefinition ropePt,
+        TypeDefinition clsType, TypeDefinition pinSpawn, TypeDefinition instSpawn, TypeDefinition meshGen, TypeDefinition ropePt,
         FieldDefinition fldEngineMode, FieldDefinition fldEngineBudget,
         FieldDefinition fldPendingPoints, FieldDefinition fldPendingSteps, FieldDefinition fldPendingSpools,
         FieldDefinition fldPendingIdx, FieldDefinition fldPendingRoute, FieldDefinition fldPauseFrames,
         FieldDefinition fldTailCount, FieldDefinition fldHasSpoolPos, FieldDefinition fldActiveSpoolPos,
         MethodDefinition mClsGetInst, FieldDefinition fClsGameOver,
         FieldDefinition fRmSelectedRoute, FieldDefinition fRmCurrInst, FieldDefinition fRmRope,
-        FieldDefinition fRmStaticIdx, FieldDefinition fRmLastStaticIdx, FieldDefinition fRmMainMeshGen,
+        FieldDefinition fRmStaticIdx, FieldDefinition fRmLastStaticIdx, FieldDefinition fRmMainMeshGen, FieldDefinition fRmMeshGens,
         FieldDefinition fRmHasTouchedPin, FieldDefinition fRmFailed, FieldDefinition fRmWrongPin,
-        FieldDefinition fMgStartIdx, FieldDefinition fMgEndIdx,
+        FieldDefinition fMgStartIdx, FieldDefinition fMgEndIdx, FieldDefinition fMgRopeId,
         FieldDefinition fRpStuck, FieldDefinition fRpPos, FieldDefinition fRpVisPos, FieldDefinition fRpPin,
-        MethodDefinition mRmRefreshRope, MethodDefinition mRmRefreshAll, MethodDefinition mRmGetVisZ,
+        MethodDefinition mRmRefreshRope, MethodDefinition mRmRefreshAll, MethodDefinition mRmManageDyn, MethodDefinition mRmGetVisZ,
         MethodDefinition mBuildPoints, MethodDefinition mCloseAnim,
         MethodDefinition mPinSpGetInst, MethodDefinition mPinSpRefresh,
         MethodDefinition mInstSpGetInst, MethodDefinition mInstSpRefresh,
         MethodDefinition mSerToVec3, MethodDefinition mVec3ToSer,
         FieldReference fVec3X, FieldReference fVec3Y, MethodReference fnVec3Ctor3,
-        MethodReference fnObjBool, MethodReference fnRopeClear, MethodReference fnRopeAdd,
-        MethodReference fnRopeCount, MethodReference fnRopeItem, MethodReference fnRopeRemRng,
+        MethodReference fnObjBool, MethodReference fnObjDestroy, MethodReference fnGetGo,
+        MethodReference fnRopeClear, MethodReference fnRopeAdd, MethodReference fnRopeCount, MethodReference fnRopeItem, MethodReference fnRopeRemRng,
+        MethodReference fnMgListCount, MethodReference fnMgListItem, MethodReference fnMgListRemAt,
         MethodReference fnIntListItem, MethodReference fnVecListItem,
         MethodReference fnDataPath, MethodReference fnPathComb,
         MethodReference fnFileExists, MethodReference fnFileDelete)
@@ -2065,12 +2089,15 @@ internal sealed class WooLoopIlPatcher
         var vCls      = new VariableDefinition(clsType);
         var vPinSp    = new VariableDefinition(pinSpawn);
         var vInstSp   = new VariableDefinition(instSpawn);
+        var vMg       = new VariableDefinition(meshGen);
         var vRp       = new VariableDefinition(ropePt);
         var vBudget   = new VariableDefinition(trInt32);
         var vDone     = new VariableDefinition(trInt32);
         var vTotal    = new VariableDefinition(trInt32);
         var vNewStep  = new VariableDefinition(trInt32);
         var vTailIdx  = new VariableDefinition(trInt32);
+        var vMgIdx    = new VariableDefinition(trInt32);
+        var vSafeLast = new VariableDefinition(trInt32);
         var vBasePos  = new VariableDefinition(trVec3);
         var vSpoolPos = new VariableDefinition(trVec3);
         var vTailPt   = new VariableDefinition(trVec3);
@@ -2080,7 +2107,7 @@ internal sealed class WooLoopIlPatcher
 
         VariableDefinition[] vars =
         {
-            vCls, vPinSp, vInstSp, vRp, vBudget, vDone, vTotal, vNewStep, vTailIdx,
+            vCls, vPinSp, vInstSp, vMg, vRp, vBudget, vDone, vTotal, vNewStep, vTailIdx, vMgIdx, vSafeLast,
             vBasePos, vSpoolPos, vTailPt, vTailVis, vT, vCmdPath
         };
         foreach (var v in vars)
@@ -2091,7 +2118,7 @@ internal sealed class WooLoopIlPatcher
         var lblClearCmd = il.Create(OpCodes.Ldc_I4_0);
         var lblRunning  = il.Create(OpCodes.Ldsfld, fldPauseFrames);
 
-        // if (PB_EngineMode <= 0): pulizia pulita se interrotto a metà filo
+        // if (PB_EngineMode <= 0): pulizia pulita (inclusi eventuali chunk dinamici ropeId == -1) se interrotto a metà filo
         il.Append(il.Create(OpCodes.Ldsfld, fldEngineMode));
         il.Append(il.Create(OpCodes.Ldc_I4_0));
         il.Append(il.Create(OpCodes.Bgt, lblRunning));
@@ -2106,6 +2133,52 @@ internal sealed class WooLoopIlPatcher
         il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Stsfld, fldPendingIdx));
         il.Append(il.Create(OpCodes.Ldc_I4_M1));il.Append(il.Create(OpCodes.Stsfld, fldPendingRoute));
         il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Stsfld, fldTailCount));
+
+        // Rimuovi e distruggi chunk dinamici temporanei (ropeId == -1)
+        var lblAbortMgChk  = il.Create(OpCodes.Ldloc, vMgIdx);
+        var lblAbortMgBody = il.Create(OpCodes.Ldarg_0);
+        var lblAbortMgNext = il.Create(OpCodes.Ldloc, vMgIdx);
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldfld, fRmMeshGens));
+        il.Append(il.Create(OpCodes.Callvirt, fnMgListCount));
+        il.Append(il.Create(OpCodes.Ldc_I4_1));
+        il.Append(il.Create(OpCodes.Sub));
+        il.Append(il.Create(OpCodes.Stloc, vMgIdx));
+        il.Append(il.Create(OpCodes.Br, lblAbortMgChk));
+
+        il.Append(lblAbortMgBody);
+        il.Append(il.Create(OpCodes.Ldfld, fRmMeshGens));
+        il.Append(il.Create(OpCodes.Ldloc, vMgIdx));
+        il.Append(il.Create(OpCodes.Callvirt, fnMgListItem));
+        il.Append(il.Create(OpCodes.Stloc, vMg));
+        il.Append(il.Create(OpCodes.Ldloc, vMg));
+        il.Append(il.Create(OpCodes.Ldfld, fMgRopeId));
+        il.Append(il.Create(OpCodes.Ldc_I4_M1));
+        il.Append(il.Create(OpCodes.Bne_Un, lblAbortMgNext));
+
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldfld, fRmMeshGens));
+        il.Append(il.Create(OpCodes.Ldloc, vMgIdx));
+        il.Append(il.Create(OpCodes.Callvirt, fnMgListRemAt));
+        il.Append(il.Create(OpCodes.Ldloc, vMg));
+        il.Append(il.Create(OpCodes.Callvirt, fnGetGo));
+        il.Append(il.Create(OpCodes.Call, fnObjDestroy));
+
+        il.Append(lblAbortMgNext);
+        il.Append(il.Create(OpCodes.Ldc_I4_1));
+        il.Append(il.Create(OpCodes.Sub));
+        il.Append(il.Create(OpCodes.Stloc, vMgIdx));
+
+        il.Append(lblAbortMgChk);
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Bge, lblAbortMgBody));
+
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Stfld, fRmStaticIdx));
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Stfld, fRmLastStaticIdx));
         il.Append(il.Create(OpCodes.Ldarg_0));
         il.Append(il.Create(OpCodes.Ldfld, fRmRope));
         il.Append(il.Create(OpCodes.Callvirt, fnRopeClear));
@@ -2237,11 +2310,26 @@ internal sealed class WooLoopIlPatcher
 
         il.Append(il.Create(OpCodes.Ldsfld, fldEngineBudget));
         il.Append(il.Create(OpCodes.Stloc, vBudget));
-        var lblBudgetOk = il.Create(OpCodes.Ldc_I4_0);
+        var lblBudgetMinOk = il.Create(OpCodes.Ldloc, vTotal);
         il.Append(il.Create(OpCodes.Ldloc, vBudget));
         il.Append(il.Create(OpCodes.Ldc_I4_1));
-        il.Append(il.Create(OpCodes.Bge, lblBudgetOk));
+        il.Append(il.Create(OpCodes.Bge, lblBudgetMinOk));
         il.Append(il.Create(OpCodes.Ldc_I4, 32));
+        il.Append(il.Create(OpCodes.Stloc, vBudget));
+
+        // Su fili giganti (> 3000 punti): auto-scala budget a max(vBudget, vTotal / 180) (~3s max per filo)
+        var lblBudgetOk = il.Create(OpCodes.Ldc_I4_0);
+        il.Append(lblBudgetMinOk);
+        il.Append(il.Create(OpCodes.Ldc_I4, 3000));
+        il.Append(il.Create(OpCodes.Ble, lblBudgetOk));
+        il.Append(il.Create(OpCodes.Ldloc, vTotal));
+        il.Append(il.Create(OpCodes.Ldc_I4, 180));
+        il.Append(il.Create(OpCodes.Div));
+        il.Append(il.Create(OpCodes.Stloc, vSafeLast));
+        il.Append(il.Create(OpCodes.Ldloc, vBudget));
+        il.Append(il.Create(OpCodes.Ldloc, vSafeLast));
+        il.Append(il.Create(OpCodes.Bge, lblBudgetOk));
+        il.Append(il.Create(OpCodes.Ldloc, vSafeLast));
         il.Append(il.Create(OpCodes.Stloc, vBudget));
 
         var lblAnimChk  = il.Create(OpCodes.Ldloc, vDone);
@@ -2257,12 +2345,16 @@ internal sealed class WooLoopIlPatcher
         il.Append(il.Create(OpCodes.Callvirt, fnRopeItem));
         il.Append(il.Create(OpCodes.Stloc, vRp));
 
+        // Mantieni vRp.pin originale su indice 0 (così ReduceSize chunk 0 non taglia mai!), -1 sui successivi durante animazione
+        var lblAddPt = il.Create(OpCodes.Ldarg_0);
+        il.Append(il.Create(OpCodes.Ldsfld, fldPendingIdx));
+        il.Append(il.Create(OpCodes.Brfalse, lblAddPt));
         il.Append(il.Create(OpCodes.Ldloca, vRp));
         il.Append(il.Create(OpCodes.Ldc_I4_M1));
         il.Append(il.Create(OpCodes.Conv_I2));
         il.Append(il.Create(OpCodes.Stfld, fRpPin));
 
-        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(lblAddPt);
         il.Append(il.Create(OpCodes.Ldfld, fRmRope));
         il.Append(il.Create(OpCodes.Ldloc, vRp));
         il.Append(il.Create(OpCodes.Callvirt, fnRopeAdd));
@@ -2284,11 +2376,32 @@ internal sealed class WooLoopIlPatcher
         il.Append(il.Create(OpCodes.Ldloc, vTotal));
         il.Append(il.Create(OpCodes.Blt, lblAnimBody));
 
-        // 3. Se animazione ancora in corso: aggiorna frecce/colori pioli live + disegna coda viva verso rocchetto orbitante!
+        // 3. Se animazione ancora in corso: spezza in chunk statici da 600 punti (ManageDynamicRopeGenerators)
+        // così mainMeshGenerator non supera MAI il limite UInt16 di 65.535 vertici di Unity!
         var lblFinishRoute = il.Create(OpCodes.Ldarg_0);
         il.Append(lblAnimEnd);
         il.Append(il.Create(OpCodes.Ldloc, vTotal));
         il.Append(il.Create(OpCodes.Bge, lblFinishRoute));
+
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Ldfld, fRmRope));
+        il.Append(il.Create(OpCodes.Callvirt, fnRopeCount));
+        il.Append(il.Create(OpCodes.Ldc_I4, 16));
+        il.Append(il.Create(OpCodes.Sub));
+        il.Append(il.Create(OpCodes.Stloc, vSafeLast));
+
+        var lblSafeOk = il.Create(OpCodes.Ldarg_0);
+        il.Append(il.Create(OpCodes.Ldloc, vSafeLast));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Bge, lblSafeOk));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Stloc, vSafeLast));
+
+        il.Append(lblSafeOk);
+        il.Append(il.Create(OpCodes.Ldloc, vSafeLast));
+        il.Append(il.Create(OpCodes.Stfld, fRmLastStaticIdx));
+        il.Append(il.Create(OpCodes.Ldarg_0));
+        il.Append(il.Create(OpCodes.Call, mRmManageDyn));
 
         // newStep = PB_PendingSteps[PB_PendingIdx - 1]; se cambia -> aggiorna frecce & colori pioli live!
         var lblAfterStepRefresh = il.Create(OpCodes.Ldsfld, fldPendingSpools);

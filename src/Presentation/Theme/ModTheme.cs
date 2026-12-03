@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using PixelBot.Core.Models;
 
@@ -7,14 +8,16 @@ namespace PixelBot.Presentation.Theme;
 
 internal enum UiVisualStyle
 {
-    Pixel2D = 0,
-    Voxel3D = 1
+    Pixel2D  = 0,
+    Voxel3D  = 1,
+    WoolLoop = 2
 }
 
 /// <summary>
 /// Sistema di temi dinamici per gioco:
-/// - Coloring Pixels (2D): Dark Craft Ardesia + Oro Libro (#201E26 / #F4EFE6 / #D8B266), smussi pixel-art 2D.
-/// - Coloring Voxels (3D): Isometric Dark Voxel Slate + Ciano Voxel (#152028 / #EFF7FA / #48CFE3), blocchi 3D estrusi.
+/// - Coloring Pixels: Dark Craft Ardesia + Oro Libro (#201E26 / #F4EFE6 / #D8B266), smussi pixel-art 2D.
+/// - Coloring Voxels: Pietra Grafite + Smeraldo Voxel (#1B1F22 / #F0F5F2 / #5EC982), blocchi 3D estrusi.
+/// - WooLoop: Warm Wool Loom Noce + Filo Corallo (#231C1A / #F7EFE8 / #E47B65), telaio morbido con pioli e lana.
 /// </summary>
 internal static class ModTheme
 {
@@ -68,6 +71,31 @@ internal static class ModTheme
             return;
         }
 
+        if (target == GameTarget.WooLoop)
+        {
+            CurrentStyle = UiVisualStyle.WoolLoop;
+
+            // Palette Warm Wool Loom: Legno Noce Scuro + Lana Corallo Caldo (3 colori riposanti e tattili)
+            Base         = Color.FromArgb(35, 28, 26);    // #231C1A
+            Surface      = Color.FromArgb(51, 40, 37);    // #332825
+            SurfaceHover = Color.FromArgb(70, 56, 52);    // #463834
+            TrackOff     = Color.FromArgb(26, 20, 18);    // #1A1412
+
+            Text         = Color.FromArgb(247, 239, 232); // #F7EFE8
+            TextMuted    = Color.FromArgb(194, 176, 166); // #C2B0A6
+            PixelBorder  = Color.FromArgb(18, 13, 12);    // #120D0C
+            Hairline     = Color.FromArgb(86, 69, 64);    // #564540
+            BevelLight   = Color.FromArgb(99, 79, 73);    // #634F49
+            BevelShadow  = Color.FromArgb(24, 18, 16);    // #181210
+
+            Accent       = Color.FromArgb(228, 123, 101); // #E47B65 Coral Yarn
+            AccentHover  = Color.FromArgb(242, 149, 128); // #F29580
+            AccentLight  = Color.FromArgb(252, 189, 176); // #FCBDB0
+            AccentShadow = Color.FromArgb(155, 74, 58);   // #9B4A3A
+            TextOnAccent = Color.FromArgb(33, 19, 16);    // #211310
+            return;
+        }
+
         // Default: Coloring Pixels (2D) — Dark Craft + Oro Libro
         CurrentStyle = UiVisualStyle.Pixel2D;
 
@@ -112,6 +140,12 @@ internal static class ModTheme
             return;
         }
 
+        if (CurrentStyle == UiVisualStyle.WoolLoop)
+        {
+            DrawWoolCraftBox(g, rect, fill, topLight, bottomShadow, shadowDepth);
+            return;
+        }
+
         // Stile Coloring Pixels (2D): pixel-art con angoli tagliati
         using (var fillBrush = new SolidBrush(fill))
             g.FillRectangle(fillBrush, rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
@@ -151,6 +185,15 @@ internal static class ModTheme
             int right   = rect.Right - 2 - sideW;
             int bottom  = rect.Bottom - 2 - extrude;
             return new Rectangle(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        }
+
+        if (CurrentStyle == UiVisualStyle.WoolLoop)
+        {
+            int lw = rect.X + 3;
+            int tw = rect.Y + 3;
+            int rw = rect.Right - 3;
+            int bw = rect.Bottom - 2 - Math.Max(1, shadowDepth);
+            return new Rectangle(lw, tw, Math.Max(1, rw - lw), Math.Max(1, bw - tw));
         }
 
         int l2 = rect.X + 4;
@@ -202,6 +245,177 @@ internal static class ModTheme
             using var crease = new SolidBrush(Color.FromArgb(70, PixelBorder));
             g.FillRectangle(crease, rect.X + 2, rect.Bottom - 2 - extrude, rect.Width - 4, 1);
         }
+    }
+
+    public static GraphicsPath CreateRoundedRectPath(RectangleF bounds, float radius)
+    {
+        var path = new GraphicsPath();
+        float d = Math.Min(radius * 2f, Math.Min(bounds.Width, bounds.Height));
+        if (d <= 0.5f)
+        {
+            path.AddRectangle(bounds);
+            return path;
+        }
+        path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+        path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+        path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    /// <summary>
+    /// Contenitore morbido stile telaio WooLoop: angoli arrotondati tattili, bordo caldo, spessore morbido e riflesso superiore.
+    /// </summary>
+    private static void DrawWoolCraftBox(
+        Graphics g,
+        Rectangle rect,
+        Color fill,
+        Color topLight,
+        Color bottomShadow,
+        int shadowDepth)
+    {
+        var prevSmooth = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        try
+        {
+            float rad = rect.Height <= 24 ? 5f : (rect.Height <= 34 ? 6f : 8f);
+            var outer = new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1.5f, rect.Height - 1.5f);
+
+            // Ombra/base inferiore morbida
+            using (var basePath = CreateRoundedRectPath(outer, rad))
+            using (var shBrush = new SolidBrush(bottomShadow))
+                g.FillPath(shBrush, basePath);
+
+            // Corpo superiore rialzato di shadowDepth
+            float lift = Math.Min(Math.Max(1f, shadowDepth), Math.Max(1f, outer.Height - 6f));
+            var faceRect = new RectangleF(outer.X + 0.5f, outer.Y + 0.5f, outer.Width - 1f, outer.Height - lift);
+            using (var facePath = CreateRoundedRectPath(faceRect, Math.Max(2f, rad - 0.5f)))
+            using (var fillBrush = new SolidBrush(fill))
+                g.FillPath(fillBrush, facePath);
+
+            // Riflesso superiore morbido
+            if (faceRect.Width > 12)
+            {
+                using var hiPen = new Pen(Color.FromArgb(145, topLight), 1.3f);
+                g.DrawLine(hiPen, faceRect.X + rad * 0.7f, faceRect.Y + 1.2f, faceRect.Right - rad * 0.7f, faceRect.Y + 1.2f);
+            }
+
+            // Contorno telaio scuro morbido
+            using (var borderPath = CreateRoundedRectPath(outer, rad))
+            using (var pen = new Pen(PixelBorder, 1.5f))
+                g.DrawPath(pen, borderPath);
+        }
+        finally
+        {
+            g.SmoothingMode = prevSmooth;
+        }
+    }
+
+    /// <summary>
+    /// Disegna 4 micro-pioli metallici negli angoli di una card nello stile WooLoop.
+    /// </summary>
+    public static void DrawWoolCornerPins(Graphics g, Rectangle rect)
+    {
+        if (rect.Width < 36 || rect.Height < 28)
+            return;
+
+        var prevSmooth = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        try
+        {
+            const int inset = 5;
+            Point[] pts =
+            {
+                new(rect.X + inset, rect.Y + inset),
+                new(rect.Right - inset - 4, rect.Y + inset),
+                new(rect.X + inset, rect.Bottom - inset - 5),
+                new(rect.Right - inset - 4, rect.Bottom - inset - 5)
+            };
+
+            using var rim = new SolidBrush(PixelBorder);
+            using var pin = new SolidBrush(Color.FromArgb(164, 152, 146));
+            using var spec = new SolidBrush(Color.FromArgb(236, 228, 222));
+            foreach (Point p in pts)
+            {
+                g.FillEllipse(rim, p.X, p.Y, 4.5f, 4.5f);
+                g.FillEllipse(pin, p.X + 0.5f, p.Y + 0.5f, 3.3f, 3.3f);
+                g.FillEllipse(spec, p.X + 1.0f, p.Y + 0.9f, 1.3f, 1.3f);
+            }
+        }
+        finally
+        {
+            g.SmoothingMode = prevSmooth;
+        }
+    }
+
+    /// <summary>
+    /// Disegna un mini gomitolo di lana con fili incrociati (usato nello stile WooLoop).
+    /// </summary>
+    public static void DrawMiniYarnBall(Graphics g, int x, int y, int size, Color mainCol, Color lightCol, Color shadowCol)
+    {
+        var prevSmooth = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        try
+        {
+            using (var sh = new SolidBrush(shadowCol))
+                g.FillEllipse(sh, x, y + 1, size, size);
+            using (var body = new SolidBrush(mainCol))
+                g.FillEllipse(body, x, y, size, size);
+
+            using (var strandDark = new Pen(shadowCol, 1.15f))
+            {
+                g.DrawArc(strandDark, x + 1, y + 2, size - 2, size - 4, -30, 150);
+                g.DrawArc(strandDark, x + 2, y + 1, size - 4, size - 2, 110, 140);
+            }
+            using (var strandHi = new Pen(lightCol, 1.1f))
+            {
+                g.DrawArc(strandHi, x + 2, y + 1, size - 4, size - 5, 195, 130);
+            }
+            using (var outline = new Pen(PixelBorder, 1.2f))
+                g.DrawEllipse(outline, x, y, size, size);
+        }
+        finally
+        {
+            g.SmoothingMode = prevSmooth;
+        }
+    }
+
+    /// <summary>
+    /// Icona dedicata per il pannello WooLoop: gomitolo di lana corallo con fili avvolti e piolino metallico.
+    /// </summary>
+    public static Bitmap CreateWooLoopPanelIcon(int size = 20)
+    {
+        var bmp = new Bitmap(size, size);
+        using Graphics g = Graphics.FromImage(bmp);
+        g.Clear(Color.Transparent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        // Filo che esce in basso a destra
+        using (var tailPen = new Pen(Color.FromArgb(228, 123, 101), 2.1f))
+        {
+            tailPen.StartCap = LineCap.Round;
+            tailPen.EndCap = LineCap.Round;
+            g.DrawArc(tailPen, size - 9, size - 8, 7, 6, 15, 165);
+        }
+
+        // Gomitolo centrale
+        DrawMiniYarnBall(
+            g,
+            x: 2,
+            y: 3,
+            size: size - 6,
+            mainCol: Color.FromArgb(228, 123, 101),
+            lightCol: Color.FromArgb(252, 196, 184),
+            shadowCol: Color.FromArgb(148, 66, 52));
+
+        // Piolino metallico lucido in alto a destra
+        using (var pinBorder = new SolidBrush(Color.FromArgb(18, 13, 12)))
+            g.FillEllipse(pinBorder, size - 7, 1, 6, 6);
+        using (var pinHead = new SolidBrush(Color.FromArgb(236, 224, 214)))
+            g.FillEllipse(pinHead, size - 6, 2, 4, 4);
+
+        return bmp;
     }
 
     /// <summary>

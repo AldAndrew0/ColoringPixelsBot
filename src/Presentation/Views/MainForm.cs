@@ -33,6 +33,7 @@ internal sealed class MainForm : Form, IModMenuView
     private Bitmap? _genericAppBmp;
     private Bitmap? _pixelsPanelBmp;
     private Bitmap? _voxelsPanelBmp;
+    private Bitmap? _woolPanelBmp;
 
     private Panel _headerPanel = null!;
     private PictureBox _picIcon = null!;
@@ -113,6 +114,7 @@ internal sealed class MainForm : Form, IModMenuView
         LoadAppIcon();
         _pixelsPanelBmp = LoadDedicatedPixelsIcon();
         _voxelsPanelBmp = ModTheme.CreateVoxelPanelIcon(18);
+        _woolPanelBmp   = ModTheme.CreateWooLoopPanelIcon(18);
 
         Rectangle workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         Location = new Point(Math.Max(20, workingArea.Right - Width - 20), 24);
@@ -140,6 +142,7 @@ internal sealed class MainForm : Form, IModMenuView
             _genericAppBmp?.Dispose();
             _pixelsPanelBmp?.Dispose();
             _voxelsPanelBmp?.Dispose();
+            _woolPanelBmp?.Dispose();
         };
     }
 
@@ -516,8 +519,8 @@ internal sealed class MainForm : Form, IModMenuView
         const string tipNoErrors = "Blocca gli errori: impedisce di colorare caselle del numero sbagliato";
         panel.RowNoErrors = new ModToggleRow("No-Errori")
         {
-            Location = new Point(4, 4),
-            Size = new Size(266, 36),
+            Location = new Point(10, 5),
+            Size = new Size(260, 35),
             ShowBottomDivider = false
         };
         panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
@@ -645,9 +648,9 @@ internal sealed class MainForm : Form, IModMenuView
             e.Graphics.DrawLine(pen, 203, 10, 203, 38);
         };
 
-        AddTelemetryColumn(telemetryBar, "FILI",  panel.Val1, x: 4,   w: 94, accentValue: true);
+        AddTelemetryColumn(telemetryBar, "FILI",  panel.Val1, x: 10,  w: 88, accentValue: true);
         AddTelemetryColumn(telemetryBar, "PIOLI", panel.Val2, x: 105, w: 94, accentValue: false);
-        AddTelemetryColumn(telemetryBar, "PASSI", panel.Val3, x: 207, w: 93, accentValue: false);
+        AddTelemetryColumn(telemetryBar, "PASSI", panel.Val3, x: 207, w: 87, accentValue: false);
         panel.Root.Controls.Add(telemetryBar);
 
         // B. Azioni Principali (AVVIA BOT + FILO affiancati, TROVA PIOLO largo sotto)
@@ -678,8 +681,23 @@ internal sealed class MainForm : Form, IModMenuView
         _toolTip.SetToolTip(panel.BtnFocusMissing, "Centra la camera sul prossimo piolo da avvolgere");
         panel.Root.Controls.Add(panel.BtnFocusMissing);
 
-        // C. Intestazione Mod Menu WooLoop
-        panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(2, 148)));
+        // C. Intestazione Mod Menu WooLoop con icona dedicata gomitolo/piolo
+        if (_woolPanelBmp != null)
+        {
+            panel.Root.Controls.Add(new PictureBox
+            {
+                Location = new Point(2, 145),
+                Size = new Size(18, 18),
+                SizeMode = PictureBoxSizeMode.StretchImage,
+                BackColor = Color.Transparent,
+                Image = _woolPanelBmp
+            });
+            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(25, 147)));
+        }
+        else
+        {
+            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(2, 148)));
+        }
 
         // D. Card Mod In-Game WooLoop (No-Errori + Evento Stagionale/Anti-Neve)
         var modCard = new ModCardPanel
@@ -696,8 +714,8 @@ internal sealed class MainForm : Form, IModMenuView
         const string tipNoErrors = "Blocca gli errori: impedisce il fallimento sui pioli sbagliati e rende più fluida la guida del filo";
         panel.RowNoErrors = new ModToggleRow("No-Errori")
         {
-            Location = new Point(4, 4),
-            Size = new Size(266, 36),
+            Location = new Point(10, 5),
+            Size = new Size(260, 35),
             ShowBottomDivider = false
         };
         panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
@@ -737,7 +755,7 @@ internal sealed class MainForm : Form, IModMenuView
             Size = new Size(304, 36)
         };
 
-        panel.StatusDot.Text = "●";
+        panel.StatusDot.Text = "◉";
         panel.StatusDot.Font = new Font("Consolas", 8.5f, FontStyle.Bold);
         panel.StatusDot.ForeColor = ModTheme.TextMuted;
         panel.StatusDot.BackColor = ModTheme.Surface;
@@ -1001,6 +1019,19 @@ internal sealed class MainForm : Form, IModMenuView
         _pixelsPanel.Root.Visible = target == GameTarget.ColoringPixels;
         _voxelsPanel.Root.Visible = target == GameTarget.ColoringVoxels;
         _woolPanel.Root.Visible   = target == GameTarget.WooLoop;
+
+        // Adatta armoniosamente l'altezza della finestra (compatta su WooLoop senza spazi vuoti)
+        bool isWool = target == GameTarget.WooLoop;
+        int formH   = isWool ? 514 : 616;
+        int viewH   = isWool ? 342 : 440;
+        if (ClientSize.Height != formH)
+        {
+            ClientSize = new Size(336, formH);
+            _viewBot.Size = new Size(304, viewH);
+            _viewKeys.Size = new Size(304, viewH - 6);
+            _progressBar.Location = new Point(16, formH - 38);
+            _lblProgress.Location = new Point(16, formH - 24);
+        }
 
         ApplyCurrentThemeToUi();
     }
