@@ -50,6 +50,8 @@ internal sealed class GameModService : IGameModService
 
     public bool IsGameInstalled(GameTarget target) => !string.IsNullOrEmpty(_locator.FindManagedDirectory(target));
 
+    public bool IsGameRunning(GameTarget target) => _locator.IsGameRunning(target);
+
     public GameTarget? DetectRunningGame() => _locator.DetectRunningGame();
 
     private string? GetActiveManagedDir() => _locator.FindManagedDirectory(_activeGame);

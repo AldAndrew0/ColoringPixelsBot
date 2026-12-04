@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using PixelBot.Core.Interfaces;
@@ -26,7 +27,7 @@ internal sealed class ModMenuPresenter : IDisposable
     private ModStates _modStates;
     private LiveGameState? _lastState;
     private IntPtr _lastGameHwnd = IntPtr.Zero;
-    private GameTarget? _lastDetectedRunning;
+    private readonly HashSet<GameTarget> _knownRunningGames = new();
     private bool _hookReady;
     private volatile bool _isClosing;
 
@@ -77,7 +78,6 @@ internal sealed class ModMenuPresenter : IDisposable
         _view.BrushRadiusChanged           += OnBrushRadiusChanged;
         _view.SeasonalOverrideChanged      += OnSeasonalOverrideChanged;
         _view.FocusMissingPixelRequested   += OnFocusMissingPixel;
-        _view.CompleteActiveColorRequested += OnCompleteActiveColor;
         _view.StartStopRequested           += OnToggleStartStop;
         _view.SaveHotkeysRequested         += OnSaveHotkeys;
         _view.ToggleVisibilityRequested    += OnToggleVisibility;
@@ -88,7 +88,12 @@ internal sealed class ModMenuPresenter : IDisposable
 
     private void InitializeView()
     {
-        _lastDetectedRunning = _modService.DetectRunningGame();
+        foreach (GameTarget target in new[] { GameTarget.ColoringPixels, GameTarget.ColoringVoxels, GameTarget.WooLoop })
+        {
+            if (_input.FindGameWindow(target) != IntPtr.Zero)
+                _knownRunningGames.Add(target);
+        }
+
         _view.LoadSettings(_settings);
         SyncViewToActiveGame();
         UpdateFooterText();
@@ -147,7 +152,13 @@ internal sealed class ModMenuPresenter : IDisposable
         SwitchToGame(selected, playSound: true);
     }
 
-    private void OnViewShown() => _keyboardHook.Install();
+    private void OnViewShown()
+    {
+        _keyboardHook.Install();
+        // Se un gioco è già aperto all'avvio, porta subito davanti il suo Mod Menu
+        if (_knownRunningGames.Count > 0)
+            _view.ShowAppWindow();
+    }
 
     private void OnViewClosing()
     {
@@ -186,16 +197,33 @@ internal sealed class ModMenuPresenter : IDisposable
         if (_bot.IsRunning)
             return;
 
-        // Auto-switch solo quando viene appena avviato un gioco diverso, senza sovrascrivere la scelta manuale
-        GameTarget? running = _modService.DetectRunningGame();
-        if (running != _lastDetectedRunning)
+        // Auto-rileva l'apertura di un gioco: seleziona subito il suo Mod Menu e porta la finestra davanti
+        // (senza sovrascrivere eventuali cambi manuali successivi dal menu a tendina GIOCO).
+        GameTarget? newlyLaunched = null;
+        foreach (GameTarget target in new[] { GameTarget.WooLoop, GameTarget.ColoringVoxels, GameTarget.ColoringPixels })
         {
-            _lastDetectedRunning = running;
-            if (running.HasValue && running.Value != _modService.ActiveGame)
+            if (!_modService.IsGameRunning(target))
             {
-                SwitchToGame(running.Value, playSound: false);
-                return;
+                _knownRunningGames.Remove(target);
+                continue;
             }
+
+            if (!_knownRunningGames.Contains(target) && _input.FindGameWindow(target) != IntPtr.Zero)
+            {
+                _knownRunningGames.Add(target);
+                newlyLaunched ??= target;
+            }
+        }
+
+        if (newlyLaunched.HasValue)
+        {
+            if (newlyLaunched.Value != _modService.ActiveGame)
+                SwitchToGame(newlyLaunched.Value, playSound: false);
+            else
+                RefreshLiveTelemetry(requestFresh: false);
+
+            _view.ShowAppWindow();
+            return;
         }
 
         if (!_hookReady)
@@ -399,32 +427,6 @@ internal sealed class ModMenuPresenter : IDisposable
         UpdateFooterText();
         _sound.PlayClick();
         _view.ShowModMenuTab();
-    }
-
-    private void OnCompleteActiveColor()
-    {
-        if (_bot.IsRunning)
-            return;
-
-        GameTarget detected = _modService.ActiveGame;
-        IntPtr gameHwnd = _input.FindGameWindow(detected);
-        if (gameHwnd == IntPtr.Zero)
-            gameHwnd = _input.FindAnyGameWindow(out detected);
-
-        if (gameHwnd == IntPtr.Zero)
-        {
-            _sound.PlayStop();
-            _view.SetFooterText($"Apri {_modService.ActiveGame.DisplayName()} prima");
-            return;
-        }
-
-        if (detected != _modService.ActiveGame)
-            SwitchToGame(detected, playSound: false);
-
-        _lastGameHwnd = gameHwnd;
-        RefreshLiveTelemetry(requestFresh: true);
-        _view.SetRunningState(true);
-        _bot.Start(activeColorOnly: true);
     }
 
     private void OnToggleStartStop()

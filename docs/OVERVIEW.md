@@ -78,3 +78,4 @@ A differenza dei comuni macro-bot che si limitano a trascinare il mouse dentro u
   * **Serie `26.7.X` — Supporto Completo a *WooLoop* (3° Mod Menu)**:
     * [v26.7.0.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.7.0.md) — **Major #7**: Supporto completo a *WooLoop* con `WooLoopIlPatcher` (`PB_WooLoopHookV4` con orbita realistica attorno ai pioli, frecce live e nodi 360°), velocità visiva scattante su tutti e 3 i giochi e 3° Mod Menu `MOD WOOLOOP`
     * [v26.7.1.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.7.1.md) — Stile UI/UX dedicato *WooLoop* (*Warm Wool Loom*, pioli, gomitolo, filo intrecciato, finestra compatta) & fix animazione livelli giganti (`PB_WooLoopHookV5`)
+    * [v26.7.2.md](file:///C:/Workspace/Personal/ColoringPixelsBot/docs/releases/v26.7.2.md) — Pulizia essenziale dei 3 Mod Menu, auto-detect con finestra portata davanti al gioco aperto e fix anti-downgrade sui patcher dopo aggiornamenti Steam

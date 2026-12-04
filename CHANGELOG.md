@@ -8,6 +8,18 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.7.2] - 2026-12-03 — [Scheda Completa](docs/releases/v26.7.2.md)
+
+### Changed & Improved
+- **Pulizia Mirata dei 3 Mod Menu (`MainForm.cs`, `IModMenuView.cs`, `ModMenuPresenter.cs`)**:
+  - **Coloring Pixels**: rimosso `⚡ COLORE`; restano **`▶ AVVIA BOT`** (largo pieno), **`◎ TROVA PIXEL`** e le 4 mod (`No-Errori`, `Evidenziatore`, `Pennello`, `Evento`).
+  - **Coloring Voxels**: rimossi `⚡ COLORE` e `No-Errori` (già nativo nel gioco); restano **`▶ AVVIA BOT`**, **`◎ TROVA VOXEL`** e le 3 mod (`Evidenziatore`, `Pennello`, `Evento`) con finestra compatta (`574px`).
+  - **WooLoop**: rimossi `⚡ FILO`, `◎ TROVA PIOLO` e `No-Errori`; restano solo **`▶ AVVIA BOT`** ed **`Evento`** con finestra ultra-compatta (`436px`).
+- **Auto-Detect & Presentazione Automatica Davanti al Gioco (`ModMenuPresenter.cs`, `GameModService.cs`)**: all'avvio o appena apri uno dei 3 giochi, PixelBot seleziona automaticamente il relativo Mod Menu e porta la finestra davanti al gioco (mantenendo sempre libero il cambio manuale dal selettore `GIOCO`).
+- **Fix Anti-Crash dopo Aggiornamenti Steam (`AssemblyIlPatcher.cs`, `VoxelsIlPatcher.cs`, `WooLoopIlPatcher.cs`)**: aggiunta verifica `HasAnyPixelBotHook` così che quando Steam aggiorna *Coloring Pixels*, *Coloring Voxels* o *WooLoop*, PixelBot aggiorni sempre `Assembly-CSharp_PixelBot_Clean.dll` dalla nuova DLL di Steam invece di ripristinare un vecchio backup.
+
+---
+
 ## [26.7.1] - 2026-12-03 — [Scheda Completa](docs/releases/v26.7.1.md)
 
 ### Added & Fixed

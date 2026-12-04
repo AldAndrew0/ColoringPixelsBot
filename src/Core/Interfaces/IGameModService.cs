@@ -7,6 +7,7 @@ internal interface IGameModService
     GameTarget ActiveGame { get; }
     void SetActiveGame(GameTarget target);
     bool IsGameInstalled(GameTarget target);
+    bool IsGameRunning(GameTarget target);
     GameTarget? DetectRunningGame();
 
     ModStates GetCurrentModStates();

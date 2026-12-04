@@ -115,8 +115,15 @@ internal sealed class WooLoopIlPatcher
         if (IsHookInstalled(managedDir))
             return true;
 
-        if (!File.Exists(cleanBackup))
+        if (!HasAnyPixelBotHook(dllPath))
+        {
+            // DLL pulita (prima installazione o nuovo aggiornamento Steam): aggiorna sempre il backup pulito!
+            File.Copy(dllPath, cleanBackup, overwrite: true);
+        }
+        else if (!File.Exists(cleanBackup))
+        {
             File.Copy(dllPath, cleanBackup, overwrite: false);
+        }
 
         string sourceDll = File.Exists(cleanBackup) ? cleanBackup : dllPath;
 
@@ -2783,6 +2790,23 @@ internal sealed class WooLoopIlPatcher
     // ═══════════════════════════════════════════════════════════════════════════
     // HELPER MONO.CECIL
     // ═══════════════════════════════════════════════════════════════════════════
+
+    private static bool HasAnyPixelBotHook(string dllPath)
+    {
+        if (!File.Exists(dllPath))
+            return false;
+
+        try
+        {
+            using var asm = AssemblyDefinition.ReadAssembly(dllPath);
+            TypeDefinition? rm = asm.MainModule.GetType("RopeManager");
+            return rm != null && rm.Fields.Any(f => f.Name.StartsWith("PB_", StringComparison.Ordinal));
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static void EnsureInternalAccess(FieldDefinition field)
     {

@@ -20,7 +20,6 @@ internal interface IModMenuView
     event Action<int>? BrushRadiusChanged;
     event Action<int>? SeasonalOverrideChanged;
     event Action? FocusMissingPixelRequested;
-    event Action? CompleteActiveColorRequested;
     event Action? StartStopRequested;
     event Action? SaveHotkeysRequested;
     event Action? ToggleVisibilityRequested;

@@ -154,14 +154,20 @@ internal sealed class AssemblyIlPatcher
         if (IsHookV4Installed(managedDir))
             return true;
 
-        bool hasV1 = IsHookV1Installed(managedDir);
-        if (!hasV1)
+        bool hasAnyHook = HasAnyPixelBotHook(dllPath);
+        if (!hasAnyHook)
         {
-            if (!File.Exists(cleanBackup))
-                File.Copy(dllPath, cleanBackup, overwrite: false);
+            // DLL pulita (prima installazione o nuovo aggiornamento Steam): aggiorna sempre il backup pulito!
+            File.Copy(dllPath, cleanBackup, overwrite: true);
             if (!File.Exists(legacyBackup))
                 File.Copy(dllPath, legacyBackup, overwrite: false);
         }
+        else if (!File.Exists(cleanBackup))
+        {
+            File.Copy(dllPath, cleanBackup, overwrite: false);
+        }
+
+        string sourceDll = File.Exists(cleanBackup) ? cleanBackup : dllPath;
 
         var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(managedDir);
@@ -173,7 +179,7 @@ internal sealed class AssemblyIlPatcher
             InMemory = true
         };
 
-        using (var asm = AssemblyDefinition.ReadAssembly(dllPath, readerParams))
+        using (var asm = AssemblyDefinition.ReadAssembly(sourceDll, readerParams))
         using (var mscor = AssemblyDefinition.ReadAssembly(Path.Combine(managedDir, "mscorlib.dll"), readerParams))
         using (var unityCore = AssemblyDefinition.ReadAssembly(Path.Combine(managedDir, "UnityEngine.CoreModule.dll"), readerParams))
         using (var unityGrid = AssemblyDefinition.ReadAssembly(Path.Combine(managedDir, "UnityEngine.GridModule.dll"), readerParams))
@@ -263,6 +269,10 @@ internal sealed class AssemblyIlPatcher
             FieldDefinition fldHigh;
             FieldDefinition fldTick;
             MethodDefinition mSync;
+
+            bool hasV1 = clickTest.Fields.Any(f => f.Name == FieldNoErrors) &&
+                         clickTest.Fields.Any(f => f.Name == FieldHighlighter) &&
+                         clickTest.Methods.Any(m => m.Name == MethodSyncFlags);
 
             // â”€â”€ A. INSTALLA HOOK BASE V1 (se non giÃ  presente) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             if (!hasV1)
@@ -2473,6 +2483,23 @@ internal sealed class AssemblyIlPatcher
         };
         foreach (Instruction ins in patch)
             il.InsertBefore(afterInit, ins);
+    }
+
+    private static bool HasAnyPixelBotHook(string dllPath)
+    {
+        if (!File.Exists(dllPath))
+            return false;
+
+        try
+        {
+            using var asm = AssemblyDefinition.ReadAssembly(dllPath);
+            TypeDefinition? clickTest = asm.MainModule.GetType("ClickTest");
+            return clickTest != null && clickTest.Fields.Any(f => f.Name.StartsWith("PB_", StringComparison.Ordinal));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void ConvertShortBranchesToFull(MethodBody body)

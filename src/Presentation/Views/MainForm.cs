@@ -73,7 +73,6 @@ internal sealed class MainForm : Form, IModMenuView
     public event Action<int>? BrushRadiusChanged;
     public event Action<int>? SeasonalOverrideChanged;
     public event Action? FocusMissingPixelRequested;
-    public event Action? CompleteActiveColorRequested;
     public event Action? StartStopRequested;
     public event Action? SaveHotkeysRequested;
     public event Action? ToggleVisibilityRequested;
@@ -455,24 +454,15 @@ internal sealed class MainForm : Form, IModMenuView
         AddTelemetryColumn(telemetryBar, cap3, panel.Val3, x: 207, w: 93, accentValue: false);
         panel.Root.Controls.Add(telemetryBar);
 
-        // B. Azioni Principali (AVVIA BOT + COLORE affiancati, TROVA largo sotto)
+        // B. Azioni Principali (AVVIA BOT largo pieno + TROVA PIXEL/VOXEL sotto)
         panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
         {
             Location = new Point(0, 58),
-            Size = new Size(192, 44)
+            Size = new Size(304, 44)
         };
         panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
         _toolTip.SetToolTip(panel.BtnStart, "Completa automaticamente tutto il livello in-engine senza usare il mouse");
         panel.Root.Controls.Add(panel.BtnStart);
-
-        panel.BtnCompleteColor = new ModButton("⚡ COLORE", primary: false)
-        {
-            Location = new Point(198, 58),
-            Size = new Size(106, 44)
-        };
-        panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
-        _toolTip.SetToolTip(panel.BtnCompleteColor, "Completa subito solo il colore selezionato");
-        panel.Root.Controls.Add(panel.BtnCompleteColor);
 
         panel.BtnFocusMissing = new ModButton(focusLabel, primary: false)
         {
@@ -501,34 +491,50 @@ internal sealed class MainForm : Form, IModMenuView
             panel.Root.Controls.Add(CreateSectionHeader(modHeader, new Point(2, 148)));
         }
 
-        // D. Card Mod In-Game 100% visiva (Toggle No-Errori + Swatch Colori + Icone Pennello + Icone Eventi)
+        // D. Card Mod In-Game 100% visiva:
+        // - Coloring Pixels: No-Errori + Evidenziatore + Pennello + Evento (h=210)
+        // - Coloring Voxels: Evidenziatore + Pennello + Evento (h=168, No-Errori già nativo nel gioco)
+        int modCardH = is3D ? 168 : 210;
+        int yShift   = is3D ? -42 : 0;
+
         var modCard = new ModCardPanel
         {
             Location = new Point(0, 166),
-            Size = new Size(304, 210)
+            Size = new Size(304, modCardH)
         };
         modCard.Paint += (_, e) =>
         {
             using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 12, 42,  modCard.Width - 12, 42);
-            e.Graphics.DrawLine(pen, 12, 103, modCard.Width - 12, 103);
-            e.Graphics.DrawLine(pen, 12, 146, modCard.Width - 12, 146);
+            if (!is3D)
+            {
+                e.Graphics.DrawLine(pen, 12, 42,  modCard.Width - 12, 42);
+                e.Graphics.DrawLine(pen, 12, 103, modCard.Width - 12, 103);
+                e.Graphics.DrawLine(pen, 12, 146, modCard.Width - 12, 146);
+            }
+            else
+            {
+                e.Graphics.DrawLine(pen, 12, 62,  modCard.Width - 12, 62);
+                e.Graphics.DrawLine(pen, 12, 105, modCard.Width - 12, 105);
+            }
         };
 
-        // Riga 1: No-Errori + (i) — griglia allineata x = 14 .. 290
-        const string tipNoErrors = "Blocca gli errori: impedisce di colorare caselle del numero sbagliato";
-        panel.RowNoErrors = new ModToggleRow("No-Errori")
+        if (!is3D)
         {
-            Location = new Point(10, 5),
-            Size = new Size(260, 35),
-            ShowBottomDivider = false
-        };
-        panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
-        _toolTip.SetToolTip(panel.RowNoErrors, tipNoErrors);
-        modCard.Controls.Add(panel.RowNoErrors);
-        AddInfoBadge(modCard, new Point(274, 14), tipNoErrors);
+            // Riga 1 (solo Coloring Pixels): No-Errori + (i)
+            const string tipNoErrors = "Blocca gli errori: impedisce di colorare caselle del numero sbagliato";
+            panel.RowNoErrors = new ModToggleRow("No-Errori")
+            {
+                Location = new Point(4, 4),
+                Size = new Size(266, 36),
+                ShowBottomDivider = false
+            };
+            panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
+            _toolTip.SetToolTip(panel.RowNoErrors, tipNoErrors);
+            modCard.Controls.Add(panel.RowNoErrors);
+            AddInfoBadge(modCard, new Point(274, 14), tipNoErrors);
+        }
 
-        // Riga 2: Evidenziatore (quadratini colore visivi, × = spento) + (i)
+        // Evidenziatore (quadratini colore visivi, × = spento) + (i)
         const string tipHighlight = "Evidenzia le caselle del colore attivo: × spegne, i quadratini scelgono colori rari ad alto contrasto, ✦ mostra l'anteprima";
         modCard.Controls.Add(new Label
         {
@@ -536,21 +542,21 @@ internal sealed class MainForm : Form, IModMenuView
             Font = new Font("Consolas", 8.75f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(14, 48),
+            Location = new Point(14, 48 + yShift),
             Size = new Size(150, 16),
             Tag = "surface_muted"
         });
-        AddInfoBadge(modCard, new Point(274, 47), tipHighlight);
+        AddInfoBadge(modCard, new Point(274, 47 + yShift), tipHighlight);
 
         panel.HighlightPicker = new HighlightColorPicker(_toolTip)
         {
-            Location = new Point(14, 68),
+            Location = new Point(14, 68 + yShift),
             Size = new Size(276, 28)
         };
         panel.HighlightPicker.SelectionChanged += code => HighlightSwatchChanged?.Invoke(code);
         modCard.Controls.Add(panel.HighlightPicker);
 
-        // Riga 3: Pennello (3 icone griglia 1×1, 3×3, 5×5) + (i)
+        // Pennello (3 icone griglia 1×1, 3×3, 5×5) + (i)
         const string tipBrush = "Allarga il pennello manuale (1×1, 3×3 o 5×5) senza mai fare errori";
         modCard.Controls.Add(new Label
         {
@@ -558,21 +564,21 @@ internal sealed class MainForm : Form, IModMenuView
             Font = new Font("Consolas", 8.75f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(14, 116),
+            Location = new Point(14, 116 + yShift),
             Size = new Size(100, 18),
             Tag = "surface_muted"
         });
 
         panel.BrushPicker = new BrushIconPicker(_toolTip)
         {
-            Location = new Point(134, 110),
+            Location = new Point(134, 110 + yShift),
             Size = new Size(132, 30)
         };
         panel.BrushPicker.RadiusChanged += r => BrushRadiusChanged?.Invoke(r);
         modCard.Controls.Add(panel.BrushPicker);
-        AddInfoBadge(modCard, new Point(274, 117), tipBrush);
+        AddInfoBadge(modCard, new Point(274, 117 + yShift), tipBrush);
 
-        // Riga 4: Evento (icone stagionali + Anti-Neve) + (i)
+        // Evento (icone stagionali + Anti-Neve) + (i)
         const string tipEvents = "Forza un tema stagionale oppure scegli il cerchio rosso per disattivare neve ed effetti";
         modCard.Controls.Add(new Label
         {
@@ -580,15 +586,15 @@ internal sealed class MainForm : Form, IModMenuView
             Font = new Font("Consolas", 8.75f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(14, 152),
+            Location = new Point(14, 152 + yShift),
             Size = new Size(120, 16),
             Tag = "surface_muted"
         });
-        AddInfoBadge(modCard, new Point(274, 151), tipEvents);
+        AddInfoBadge(modCard, new Point(274, 151 + yShift), tipEvents);
 
         panel.EventPicker = new EventIconPicker(includeDiwali: !is3D, _toolTip)
         {
-            Location = new Point(14, 172),
+            Location = new Point(14, 172 + yShift),
             Size = new Size(276, 30)
         };
         panel.EventPicker.EventSelected += code => SeasonalOverrideChanged?.Invoke(code);
@@ -597,11 +603,12 @@ internal sealed class MainForm : Form, IModMenuView
         panel.Root.Controls.Add(modCard);
 
         // E. Card Stato Live compatta
-        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 383)));
+        int statusHeaderY = 166 + modCardH + 7;
+        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, statusHeaderY)));
 
         var statusCard = new ModCardPanel
         {
-            Location = new Point(0, 400),
+            Location = new Point(0, statusHeaderY + 17),
             Size = new Size(304, 36)
         };
 
@@ -631,7 +638,7 @@ internal sealed class MainForm : Form, IModMenuView
     {
         var panel = new GameModMenuPanel { Is3D = false };
         panel.Root.Location = new Point(0, 0);
-        panel.Root.Size = new Size(304, 440);
+        panel.Root.Size = new Size(304, 264);
         panel.Root.BackColor = ModTheme.Base;
         panel.Root.Tag = "base";
 
@@ -653,75 +660,40 @@ internal sealed class MainForm : Form, IModMenuView
         AddTelemetryColumn(telemetryBar, "PASSI", panel.Val3, x: 207, w: 87, accentValue: false);
         panel.Root.Controls.Add(telemetryBar);
 
-        // B. Azioni Principali (AVVIA BOT + FILO affiancati, TROVA PIOLO largo sotto)
+        // B. Azione Principale unica (AVVIA BOT largo pieno)
         panel.BtnStart = new ModButton("▶  AVVIA BOT", primary: true)
         {
             Location = new Point(0, 58),
-            Size = new Size(192, 44)
+            Size = new Size(304, 44)
         };
         panel.BtnStart.Click += (_, _) => StartStopRequested?.Invoke();
         _toolTip.SetToolTip(panel.BtnStart, "Completa automaticamente tutti i fili del livello in-engine senza usare il mouse");
         panel.Root.Controls.Add(panel.BtnStart);
-
-        panel.BtnCompleteColor = new ModButton("⚡ FILO", primary: false)
-        {
-            Location = new Point(198, 58),
-            Size = new Size(106, 44)
-        };
-        panel.BtnCompleteColor.Click += (_, _) => CompleteActiveColorRequested?.Invoke();
-        _toolTip.SetToolTip(panel.BtnCompleteColor, "Completa subito solo il filo selezionato");
-        panel.Root.Controls.Add(panel.BtnCompleteColor);
-
-        panel.BtnFocusMissing = new ModButton("◎  TROVA PIOLO", primary: false)
-        {
-            Location = new Point(0, 108),
-            Size = new Size(304, 32)
-        };
-        panel.BtnFocusMissing.Click += (_, _) => FocusMissingPixelRequested?.Invoke();
-        _toolTip.SetToolTip(panel.BtnFocusMissing, "Centra la camera sul prossimo piolo da avvolgere");
-        panel.Root.Controls.Add(panel.BtnFocusMissing);
 
         // C. Intestazione Mod Menu WooLoop con icona dedicata gomitolo/piolo
         if (_woolPanelBmp != null)
         {
             panel.Root.Controls.Add(new PictureBox
             {
-                Location = new Point(2, 145),
+                Location = new Point(2, 110),
                 Size = new Size(18, 18),
                 SizeMode = PictureBoxSizeMode.StretchImage,
                 BackColor = Color.Transparent,
                 Image = _woolPanelBmp
             });
-            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(25, 147)));
+            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(25, 112)));
         }
         else
         {
-            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(2, 148)));
+            panel.Root.Controls.Add(CreateSectionHeader("MOD WOOLOOP", new Point(2, 113)));
         }
 
-        // D. Card Mod In-Game WooLoop (No-Errori + Evento Stagionale/Anti-Neve)
+        // D. Card Mod In-Game WooLoop essenziale (Evento Stagionale & Anti-Neve)
         var modCard = new ModCardPanel
         {
-            Location = new Point(0, 166),
-            Size = new Size(304, 110)
+            Location = new Point(0, 131),
+            Size = new Size(304, 68)
         };
-        modCard.Paint += (_, e) =>
-        {
-            using var pen = new Pen(ModTheme.Hairline, 1f);
-            e.Graphics.DrawLine(pen, 12, 42, modCard.Width - 12, 42);
-        };
-
-        const string tipNoErrors = "Blocca gli errori: impedisce il fallimento sui pioli sbagliati e rende più fluida la guida del filo";
-        panel.RowNoErrors = new ModToggleRow("No-Errori")
-        {
-            Location = new Point(10, 5),
-            Size = new Size(260, 35),
-            ShowBottomDivider = false
-        };
-        panel.RowNoErrors.Click += (_, _) => ToggleNoErrorsRequested?.Invoke();
-        _toolTip.SetToolTip(panel.RowNoErrors, tipNoErrors);
-        modCard.Controls.Add(panel.RowNoErrors);
-        AddInfoBadge(modCard, new Point(274, 14), tipNoErrors);
 
         const string tipEvents = "Forza un tema stagionale live oppure scegli il cerchio rosso per disattivare neve ed effetti";
         modCard.Controls.Add(new Label
@@ -730,15 +702,15 @@ internal sealed class MainForm : Form, IModMenuView
             Font = new Font("Consolas", 8.75f, FontStyle.Bold),
             ForeColor = ModTheme.TextMuted,
             BackColor = ModTheme.Surface,
-            Location = new Point(14, 49),
+            Location = new Point(14, 10),
             Size = new Size(120, 16),
             Tag = "surface_muted"
         });
-        AddInfoBadge(modCard, new Point(274, 48), tipEvents);
+        AddInfoBadge(modCard, new Point(274, 9), tipEvents);
 
         panel.EventPicker = new EventIconPicker(includeDiwali: false, _toolTip)
         {
-            Location = new Point(14, 70),
+            Location = new Point(14, 30),
             Size = new Size(276, 30)
         };
         panel.EventPicker.EventSelected += code => SeasonalOverrideChanged?.Invoke(code);
@@ -747,11 +719,11 @@ internal sealed class MainForm : Form, IModMenuView
         panel.Root.Controls.Add(modCard);
 
         // E. Card Stato Live compatta
-        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 286)));
+        panel.Root.Controls.Add(CreateSectionHeader("STATO LIVE", new Point(2, 207)));
 
         var statusCard = new ModCardPanel
         {
-            Location = new Point(0, 303),
+            Location = new Point(0, 224),
             Size = new Size(304, 36)
         };
 
@@ -1020,10 +992,13 @@ internal sealed class MainForm : Form, IModMenuView
         _voxelsPanel.Root.Visible = target == GameTarget.ColoringVoxels;
         _woolPanel.Root.Visible   = target == GameTarget.WooLoop;
 
-        // Adatta armoniosamente l'altezza della finestra (compatta su WooLoop senza spazi vuoti)
-        bool isWool = target == GameTarget.WooLoop;
-        int formH   = isWool ? 514 : 616;
-        int viewH   = isWool ? 342 : 440;
+        // Adatta armoniosamente l'altezza della finestra su misura per ciascuno dei 3 giochi (zero spazi vuoti)
+        (int formH, int viewH) = target switch
+        {
+            GameTarget.WooLoop        => (436, 264),
+            GameTarget.ColoringVoxels => (574, 398),
+            _                         => (616, 440)
+        };
         if (ClientSize.Height != formH)
         {
             ClientSize = new Size(336, formH);
@@ -1038,7 +1013,8 @@ internal sealed class MainForm : Form, IModMenuView
 
     public void SetModStates(ModStates states)
     {
-        ActivePanel.RowNoErrors.Checked = states.NoErrorsEnabled;
+        if (ActivePanel.RowNoErrors != null)
+            ActivePanel.RowNoErrors.Checked = states.NoErrorsEnabled;
     }
 
     public void SetHighlightSelection(int swatchCode)
@@ -1133,9 +1109,8 @@ internal sealed class MainForm : Form, IModMenuView
         public Label Val2 { get; } = new();
         public Label Val3 { get; } = new();
         public ModButton BtnStart { get; set; } = null!;
-        public ModButton BtnCompleteColor { get; set; } = null!;
-        public ModButton BtnFocusMissing { get; set; } = null!;
-        public ModToggleRow RowNoErrors { get; set; } = null!;
+        public ModButton? BtnFocusMissing { get; set; }
+        public ModToggleRow? RowNoErrors { get; set; }
         public HighlightColorPicker? HighlightPicker { get; set; }
         public BrushIconPicker? BrushPicker { get; set; }
         public EventIconPicker EventPicker { get; set; } = null!;
