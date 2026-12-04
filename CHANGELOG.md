@@ -8,6 +8,16 @@ Il progetto adotta lo schema di versionamento **`YY.MAJOR.PATCH`** (`ANNO.MODIFI
 
 ---
 
+## [26.7.3] - 2026-12-04 — [Scheda Completa](docs/releases/v26.7.3.md)
+
+### Added & Changed
+- **Evidenziatore Adattivo a Base Grigia in Tempo Reale su *Coloring Pixels* e *Coloring Voxels* (`PB_HookV48`, `PB_VoxelHookV6`, 17/17 metodi IL verificati ciascuno)**:
+  - Sostituito l'ultimo quadratino (*Anteprima*) con la nuova modalità **Adattivo (`◈`)**: di base evidenzia in **grigio neutro**, e cambia colore automaticamente in tempo reale **solo** quando un vicino già colorato a diretto contatto visibile è neutro/poco saturo (`sat < 0.22–0.24`, es. bianco/grigio/argento, incluso il reale fattore `0.75×` di `tileDone` su Pixels) e vicino al grigio (`< 0.75`), evitando falsi cambi colore su colori vividi o voxel nascosti sotto il layer attivo.
+  - Aggiornamento istantaneo in tempo reale (`PB_RefreshAdaptiveNeighbors` in `ClickTest::SetSingleCell` e `Builder::SelectCube`) non appena un pixel o voxel adiacente viene colorato, con pool statico di `Material` su Unity 3D (zero leak GPU).
+- **UI Selettore Evidenziatore (`HighlightColorPicker.cs`, `GameModService.cs`, `MainForm.cs`)**: nuova icona adattiva a 4 quadranti vividi + rombo contrasto `◈`, stato live `Evidenzia: Adattivo` e tooltip aggiornati.
+
+---
+
 ## [26.7.2] - 2026-12-03 — [Scheda Completa](docs/releases/v26.7.2.md)
 
 ### Changed & Improved

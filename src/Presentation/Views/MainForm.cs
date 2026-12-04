@@ -535,7 +535,7 @@ internal sealed class MainForm : Form, IModMenuView
         }
 
         // Evidenziatore (quadratini colore visivi, × = spento) + (i)
-        const string tipHighlight = "Evidenzia le caselle del colore attivo: × spegne, i quadratini scelgono colori rari ad alto contrasto, ✦ mostra l'anteprima";
+        const string tipHighlight = "Evidenzia le caselle del colore attivo: × spegne, i quadratini scelgono colori fissi, ◈ parte grigio e cambia colore se poco visibile rispetto ai vicini colorati";
         modCard.Controls.Add(new Label
         {
             Text = "Evidenziatore",

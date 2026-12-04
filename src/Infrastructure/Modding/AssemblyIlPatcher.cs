@@ -22,6 +22,9 @@ internal sealed class AssemblyIlPatcher
     private const string FieldHookV43         = "PB_HookV43";
     private const string FieldHookV44         = "PB_HookV44";
     private const string FieldHookV45         = "PB_HookV45";
+    private const string FieldHookV46         = "PB_HookV46";
+    private const string FieldHookV47         = "PB_HookV47";
+    private const string FieldHookV48         = "PB_HookV48";
     private const string FieldEngineMode      = "PB_EngineMode";
     private const string FieldEngineBudget    = "PB_EngineBudget";
     private const string FieldBrushRadius     = "PB_BrushRadius";
@@ -33,6 +36,9 @@ internal sealed class AssemblyIlPatcher
     private const string MethodApplyBrush     = "PB_ApplyBrush";
     private const string MethodFocusMissing   = "PB_FocusMissingPixel";
     private const string MethodGetHighColor   = "PB_GetHighlightColor";
+    private const string MethodColorDistSq    = "PB_ColorDistSq";
+    private const string MethodColorSat       = "PB_ColorSat";
+    private const string MethodRefreshAdapt   = "PB_RefreshAdaptiveNeighbors";
     private const string MethodReadSeasonal   = "PB_ReadSeasonalOverride";
 
     private const string FlagFileNoErrors       = GameStateIpcBridge.FlagFileNoErrors;
@@ -122,12 +128,16 @@ internal sealed class AssemblyIlPatcher
                    clickTest.Fields.Any(f => f.Name == FieldHookV43) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV44) &&
                    clickTest.Fields.Any(f => f.Name == FieldHookV45) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV46) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV47) &&
+                   clickTest.Fields.Any(f => f.Name == FieldHookV48) &&
                    clickTest.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    clickTest.Methods.Any(m => m.Name == MethodExportState) &&
                    clickTest.Methods.Any(m => m.Name == MethodInEngineStep) &&
                    clickTest.Methods.Any(m => m.Name == MethodApplyBrush) &&
                    clickTest.Methods.Any(m => m.Name == MethodFocusMissing) &&
                    clickTest.Methods.Any(m => m.Name == MethodGetHighColor) &&
+                   clickTest.Methods.Any(m => m.Name == MethodRefreshAdapt) &&
                    clickTest.Methods.Any(m => m.Name == MethodReadSeasonal);
         }
         catch
@@ -2225,7 +2235,7 @@ internal sealed class AssemblyIlPatcher
 
             ilF.Append(fRet);
 
-            // ── F. INSTALLA / AGGIORNA HOOK V4.3 (EVIDENZIATORE PERSONALIZZABILE) ───
+            // ── F. INSTALLA / AGGIORNA HOOK V4.6 (EVIDENZIATORE ADATTIVO IN TEMPO REALE) ───
             TypeDefinition colorTypeDef = unityCore.MainModule.GetType("UnityEngine.Color");
             TypeReference typeColorRef = mod.ImportReference(colorTypeDef);
             MethodReference colorCtor3Ref = mod.ImportReference(colorTypeDef.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 3));
@@ -2235,26 +2245,127 @@ internal sealed class AssemblyIlPatcher
 
             FieldReference refCrossColours = (FieldReference)mUpdateGrayscale.Body.Instructions
                 .First(i => i.Operand is FieldReference fr && fr.Name == "colours").Operand;
+            FieldReference refCrossGrayscale = (FieldReference)mUpdateGrayscale.Body.Instructions
+                .First(i => i.Operand is FieldReference fr && fr.Name == "grayscale").Operand;
             MethodReference refColsGetItem = (MethodReference)mUpdateGrayscale.Body.Instructions
                 .First(i => i.Operand is MethodReference mr && mr.Name == "get_Item").Operand;
             MethodReference refColsGetCount = (MethodReference)clickTest.Methods
                 .First(m => m.Name == "CycleDirection").Body.Instructions
                 .First(i => i.Operand is MethodReference mr && mr.Name == "get_Count" && mr.DeclaringType.FullName.Contains("Color")).Operand;
+            MethodReference refTileSetFlags = (MethodReference)mUpdateGrayscale.Body.Instructions
+                .First(i => i.Operand is MethodReference mr && mr.Name == "SetTileFlags").Operand;
+            MethodReference refTileSetColor = (MethodReference)mUpdateGrayscale.Body.Instructions
+                .First(i => i.Operand is MethodReference mr && mr.Name == "SetColor").Operand;
 
+            // Helper: public static float PB_ColorDistSq(float r1, float g1, float b1, float r2, float g2, float b2)
+            MethodDefinition? existingDistSq = clickTest.Methods.FirstOrDefault(m => m.Name == MethodColorDistSq);
+            MethodDefinition mDistSq = existingDistSq ?? new MethodDefinition(MethodColorDistSq, MethodAttributes.Public | MethodAttributes.Static, mod.TypeSystem.Single);
+            if (existingDistSq == null)
+                clickTest.Methods.Add(mDistSq);
+            mDistSq.Parameters.Clear();
+            mDistSq.Parameters.Add(new ParameterDefinition("r1", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Parameters.Add(new ParameterDefinition("g1", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Parameters.Add(new ParameterDefinition("b1", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Parameters.Add(new ParameterDefinition("r2", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Parameters.Add(new ParameterDefinition("g2", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Parameters.Add(new ParameterDefinition("b2", ParameterAttributes.None, mod.TypeSystem.Single));
+            mDistSq.Body.Instructions.Clear();
+            mDistSq.Body.Variables.Clear();
+            mDistSq.Body.ExceptionHandlers.Clear();
+            mDistSq.Body.InitLocals = true;
+            var dDr = new VariableDefinition(mod.TypeSystem.Single);
+            var dDg = new VariableDefinition(mod.TypeSystem.Single);
+            var dDb = new VariableDefinition(mod.TypeSystem.Single);
+            mDistSq.Body.Variables.Add(dDr);
+            mDistSq.Body.Variables.Add(dDg);
+            mDistSq.Body.Variables.Add(dDb);
+            ILProcessor ilD = mDistSq.Body.GetILProcessor();
+            // dr = r1 - r2; dg = g1 - g2; db = b1 - b2; return 2*dr*dr + 4*dg*dg + 3*db*db;
+            ilD.Emit(OpCodes.Ldarg_0); ilD.Emit(OpCodes.Ldarg_3); ilD.Emit(OpCodes.Sub); ilD.Emit(OpCodes.Stloc_0);
+            ilD.Emit(OpCodes.Ldarg_1); ilD.Emit(OpCodes.Ldarg_S, mDistSq.Parameters[4]); ilD.Emit(OpCodes.Sub); ilD.Emit(OpCodes.Stloc_1);
+            ilD.Emit(OpCodes.Ldarg_2); ilD.Emit(OpCodes.Ldarg_S, mDistSq.Parameters[5]); ilD.Emit(OpCodes.Sub); ilD.Emit(OpCodes.Stloc_2);
+            ilD.Emit(OpCodes.Ldc_R4, 2.0f); ilD.Emit(OpCodes.Ldloc_0); ilD.Emit(OpCodes.Mul); ilD.Emit(OpCodes.Ldloc_0); ilD.Emit(OpCodes.Mul);
+            ilD.Emit(OpCodes.Ldc_R4, 4.0f); ilD.Emit(OpCodes.Ldloc_1); ilD.Emit(OpCodes.Mul); ilD.Emit(OpCodes.Ldloc_1); ilD.Emit(OpCodes.Mul); ilD.Emit(OpCodes.Add);
+            ilD.Emit(OpCodes.Ldc_R4, 3.0f); ilD.Emit(OpCodes.Ldloc_2); ilD.Emit(OpCodes.Mul); ilD.Emit(OpCodes.Ldloc_2); ilD.Emit(OpCodes.Mul); ilD.Emit(OpCodes.Add);
+            ilD.Emit(OpCodes.Ret);
+
+            // Helper: public static float PB_ColorSat(float r, float g, float b) => max(r,g,b) - min(r,g,b)
+            MethodDefinition? existingSat = clickTest.Methods.FirstOrDefault(m => m.Name == MethodColorSat);
+            MethodDefinition mColorSat = existingSat ?? new MethodDefinition(MethodColorSat, MethodAttributes.Public | MethodAttributes.Static, mod.TypeSystem.Single);
+            if (existingSat == null)
+                clickTest.Methods.Add(mColorSat);
+            mColorSat.Parameters.Clear();
+            mColorSat.Parameters.Add(new ParameterDefinition("r", ParameterAttributes.None, mod.TypeSystem.Single));
+            mColorSat.Parameters.Add(new ParameterDefinition("g", ParameterAttributes.None, mod.TypeSystem.Single));
+            mColorSat.Parameters.Add(new ParameterDefinition("b", ParameterAttributes.None, mod.TypeSystem.Single));
+            mColorSat.Body.Instructions.Clear();
+            mColorSat.Body.Variables.Clear();
+            mColorSat.Body.ExceptionHandlers.Clear();
+            mColorSat.Body.InitLocals = true;
+            var sMax = new VariableDefinition(mod.TypeSystem.Single);
+            var sMin = new VariableDefinition(mod.TypeSystem.Single);
+            mColorSat.Body.Variables.Add(sMax);
+            mColorSat.Body.Variables.Add(sMin);
+            ILProcessor ilSat = mColorSat.Body.GetILProcessor();
+            Instruction satNoGMax = ilSat.Create(OpCodes.Ldarg_2);
+            Instruction satNoBMax = ilSat.Create(OpCodes.Ldarg_0);
+            Instruction satNoGMin = ilSat.Create(OpCodes.Ldarg_2);
+            Instruction satNoBMin = ilSat.Create(OpCodes.Ldloc_0);
+            ilSat.Emit(OpCodes.Ldarg_0); ilSat.Emit(OpCodes.Stloc_0);
+            ilSat.Emit(OpCodes.Ldarg_1); ilSat.Emit(OpCodes.Ldloc_0); ilSat.Emit(OpCodes.Ble_Un, satNoGMax);
+            ilSat.Emit(OpCodes.Ldarg_1); ilSat.Emit(OpCodes.Stloc_0);
+            ilSat.Append(satNoGMax); ilSat.Emit(OpCodes.Ldloc_0); ilSat.Emit(OpCodes.Ble_Un, satNoBMax);
+            ilSat.Emit(OpCodes.Ldarg_2); ilSat.Emit(OpCodes.Stloc_0);
+            ilSat.Append(satNoBMax); ilSat.Emit(OpCodes.Stloc_1);
+            ilSat.Emit(OpCodes.Ldarg_1); ilSat.Emit(OpCodes.Ldloc_1); ilSat.Emit(OpCodes.Bge_Un, satNoGMin);
+            ilSat.Emit(OpCodes.Ldarg_1); ilSat.Emit(OpCodes.Stloc_1);
+            ilSat.Append(satNoGMin); ilSat.Emit(OpCodes.Ldloc_1); ilSat.Emit(OpCodes.Bge_Un, satNoBMin);
+            ilSat.Emit(OpCodes.Ldarg_2); ilSat.Emit(OpCodes.Stloc_1);
+            ilSat.Append(satNoBMin); ilSat.Emit(OpCodes.Ldloc_1); ilSat.Emit(OpCodes.Sub); ilSat.Emit(OpCodes.Ret);
+
+            // public Color PB_GetHighlightColor(int x, int y)
             MethodDefinition? existingHighCol = clickTest.Methods.FirstOrDefault(m => m.Name == MethodGetHighColor);
             MethodDefinition mHighCol = existingHighCol ?? new MethodDefinition(MethodGetHighColor, MethodAttributes.Public, typeColorRef);
             if (existingHighCol == null)
                 clickTest.Methods.Add(mHighCol);
 
+            mHighCol.Parameters.Clear();
+            mHighCol.Parameters.Add(new ParameterDefinition("x", ParameterAttributes.None, mod.TypeSystem.Int32));
+            mHighCol.Parameters.Add(new ParameterDefinition("y", ParameterAttributes.None, mod.TypeSystem.Int32));
             mHighCol.Body.Instructions.Clear();
             mHighCol.Body.Variables.Clear();
             mHighCol.Body.ExceptionHandlers.Clear();
             mHighCol.Body.InitLocals = true;
 
-            var hcStyle = new VariableDefinition(mod.TypeSystem.Int32); // 0
-            var hcCol   = new VariableDefinition(typeColorRef);         // 1
-            mHighCol.Body.Variables.Add(hcStyle);
-            mHighCol.Body.Variables.Add(hcCol);
+            var hcStyle     = new VariableDefinition(mod.TypeSystem.Int32);  // 0
+            var hcCol       = new VariableDefinition(typeColorRef);          // 1
+            var hcM0        = new VariableDefinition(mod.TypeSystem.Single); // 2 Cyan
+            var hcM1        = new VariableDefinition(mod.TypeSystem.Single); // 3 Magenta
+            var hcM2        = new VariableDefinition(mod.TypeSystem.Single); // 4 Lime
+            var hcM3        = new VariableDefinition(mod.TypeSystem.Single); // 5 Coral
+            var hcM4        = new VariableDefinition(mod.TypeSystem.Single); // 6 Yellow
+            var hcM5        = new VariableDefinition(mod.TypeSystem.Single); // 7 Blue
+            var hcDy        = new VariableDefinition(mod.TypeSystem.Int32);  // 8
+            var hcDx        = new VariableDefinition(mod.TypeSystem.Int32);  // 9
+            var hcNy        = new VariableDefinition(mod.TypeSystem.Int32);  // 10
+            var hcNx        = new VariableDefinition(mod.TypeSystem.Int32);  // 11
+            var hcSv        = new VariableDefinition(mod.TypeSystem.Int32);  // 12
+            var hcMv        = new VariableDefinition(mod.TypeSystem.Int32);  // 13
+            var hcColsCnt   = new VariableDefinition(mod.TypeSystem.Int32);  // 14
+            var hcSamples   = new VariableDefinition(mod.TypeSystem.Int32);  // 15
+            var hcIsGray    = new VariableDefinition(mod.TypeSystem.Boolean);// 16
+            var hcNr        = new VariableDefinition(mod.TypeSystem.Single); // 17
+            var hcNg        = new VariableDefinition(mod.TypeSystem.Single); // 18
+            var hcNb        = new VariableDefinition(mod.TypeSystem.Single); // 19
+            var hcW         = new VariableDefinition(mod.TypeSystem.Single); // 20
+            var hcDist      = new VariableDefinition(mod.TypeSystem.Single); // 21
+            var hcBestVal   = new VariableDefinition(mod.TypeSystem.Single); // 22
+            var hcBestIdx   = new VariableDefinition(mod.TypeSystem.Int32);  // 23
+            var hcGrayLum   = new VariableDefinition(mod.TypeSystem.Single); // 24
+            var hcBaseMin   = new VariableDefinition(mod.TypeSystem.Single); // 25
+            var hcPainted   = new VariableDefinition(mod.TypeSystem.Int32);  // 26
+            foreach (var v in new[] { hcStyle, hcCol, hcM0, hcM1, hcM2, hcM3, hcM4, hcM5, hcDy, hcDx, hcNy, hcNx, hcSv, hcMv, hcColsCnt, hcSamples, hcIsGray, hcNr, hcNg, hcNb, hcW, hcDist, hcBestVal, hcBestIdx, hcGrayLum, hcBaseMin, hcPainted })
+                mHighCol.Body.Variables.Add(v);
 
             ILProcessor ilH = mHighCol.Body.GetILProcessor();
             Instruction hcNot1 = ilH.Create(OpCodes.Ldloc_0);
@@ -2306,45 +2417,364 @@ internal sealed class AssemblyIlPatcher
             ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
             ilH.Emit(OpCodes.Ret);
 
-            // Style 5: Anteprima colore reale pastello (c * 0.55 + 0.45)
+            // Style 5: Adattivo in tempo reale — Base grigio (0.5,0.5,0.5), cambia colore SOLO se
+            // ci sono vicini già colorati che rendono il grigio poco visibile (distanza percettiva < 0.85)
             ilH.Append(hcNot4);
             ilH.Emit(OpCodes.Ldc_I4_5);
             ilH.Emit(OpCodes.Bne_Un, hcGrey);
 
-            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Brfalse, hcGrey);
-            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Ble, hcGrey);
-            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID);
-            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossColours); ilH.Emit(OpCodes.Callvirt, refColsGetCount);
-            ilH.Emit(OpCodes.Bgt, hcGrey);
+            // Guardie: se griglie non pronte, resta grigio neutro
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel);      ilH.Emit(OpCodes.Brfalse, hcGrey);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fMainGridValues);  ilH.Emit(OpCodes.Brfalse, hcGrey);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSavedGridValues); ilH.Emit(OpCodes.Brfalse, hcGrey);
 
-            ilH.Emit(OpCodes.Ldarg_0);
-            ilH.Emit(OpCodes.Ldfld, fCrossLevel);
-            ilH.Emit(OpCodes.Ldfld, refCrossColours);
-            ilH.Emit(OpCodes.Ldarg_0);
-            ilH.Emit(OpCodes.Ldfld, fSelectedColourID);
-            ilH.Emit(OpCodes.Ldc_I4_1);
-            ilH.Emit(OpCodes.Sub);
+            // colsCount = crossLevel.colours != null ? crossLevel.colours.Count : 0; isGray = crossLevel.grayscale;
+            Instruction adHaveCols = ilH.Create(OpCodes.Nop);
+            ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Stloc_S, hcColsCnt);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossColours); ilH.Emit(OpCodes.Brfalse, adHaveCols);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossColours); ilH.Emit(OpCodes.Callvirt, refColsGetCount); ilH.Emit(OpCodes.Stloc_S, hcColsCnt);
+            ilH.Append(adHaveCols);
+
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossGrayscale); ilH.Emit(OpCodes.Stloc_S, hcIsGray);
+
+            // Inizializza m0..m5 = 99f, baseMin = 99f, samples = 0, painted = 0
+            foreach (var mv in new[] { hcM0, hcM1, hcM2, hcM3, hcM4, hcM5, hcBaseMin })
+            {
+                ilH.Emit(OpCodes.Ldc_R4, 99.0f);
+                ilH.Emit(OpCodes.Stloc_S, mv);
+            }
+            ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Stloc_S, hcSamples);
+            ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Stloc_S, hcPainted);
+
+            // Helper locale: aggiorna tutti e 6 i candidati rispetto a (hcNr, hcNg, hcNb) con peso hcW
+            (float r, float g, float b, VariableDefinition mVar)[] adaptCands =
+            {
+                (0.00f, 0.92f, 1.00f, hcM0), // 0: Ciano Elettrico
+                (1.00f, 0.08f, 0.88f, hcM1), // 1: Magenta Neon
+                (0.48f, 1.00f, 0.05f, hcM2), // 2: Lime Acido
+                (1.00f, 0.16f, 0.18f, hcM3), // 3: Rosso Corallo
+                (1.00f, 0.92f, 0.00f, hcM4), // 4: Giallo Solare
+                (0.20f, 0.42f, 1.00f, hcM5)  // 5: Blu Elettrico
+            };
+
+            void EmitUpdateAllCandidates()
+            {
+                foreach (var c in adaptCands)
+                {
+                    Instruction skipMin = ilH.Create(OpCodes.Nop);
+                    ilH.Emit(OpCodes.Ldc_R4, c.r);
+                    ilH.Emit(OpCodes.Ldc_R4, c.g);
+                    ilH.Emit(OpCodes.Ldc_R4, c.b);
+                    ilH.Emit(OpCodes.Ldloc_S, hcNr);
+                    ilH.Emit(OpCodes.Ldloc_S, hcNg);
+                    ilH.Emit(OpCodes.Ldloc_S, hcNb);
+                    ilH.Emit(OpCodes.Call, mDistSq);
+                    ilH.Emit(OpCodes.Ldloc_S, hcW);
+                    ilH.Emit(OpCodes.Mul);
+                    ilH.Emit(OpCodes.Stloc_S, hcDist);
+                    ilH.Emit(OpCodes.Ldloc_S, hcDist);
+                    ilH.Emit(OpCodes.Ldloc_S, c.mVar);
+                    ilH.Emit(OpCodes.Bge_Un, skipMin);
+                    ilH.Emit(OpCodes.Ldloc_S, hcDist);
+                    ilH.Emit(OpCodes.Stloc_S, c.mVar);
+                    ilH.Append(skipMin);
+                }
+            }
+
+            // for (dy = -2; dy <= 2; dy++)
+            Instruction adDyCheck = ilH.Create(OpCodes.Ldloc_S, hcDy);
+            Instruction adDyBody  = ilH.Create(OpCodes.Ldarg_2);
+            Instruction adDyInc   = ilH.Create(OpCodes.Ldloc_S, hcDy);
+            Instruction adDxCheck = ilH.Create(OpCodes.Ldloc_S, hcDx);
+            Instruction adDxBody  = ilH.Create(OpCodes.Ldloc_S, hcDx);
+            Instruction adDxInc   = ilH.Create(OpCodes.Ldloc_S, hcDx);
+            Instruction adCheckUncol = ilH.Create(OpCodes.Ldloc_S, hcSv);
+            Instruction adDoScore    = ilH.Create(OpCodes.Ldloc_S, hcSamples);
+
+            ilH.Emit(OpCodes.Ldc_I4, -2); ilH.Emit(OpCodes.Stloc_S, hcDy);
+            ilH.Emit(OpCodes.Br, adDyCheck);
+
+            ilH.Append(adDyBody);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy); ilH.Emit(OpCodes.Add); ilH.Emit(OpCodes.Stloc_S, hcNy);
+            ilH.Emit(OpCodes.Ldloc_S, hcNy); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Blt, adDyInc);
+            ilH.Emit(OpCodes.Ldloc_S, hcNy); ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fYMax); ilH.Emit(OpCodes.Bge, adDyInc);
+
+            ilH.Emit(OpCodes.Ldc_I4, -2); ilH.Emit(OpCodes.Stloc_S, hcDx);
+            ilH.Emit(OpCodes.Br, adDxCheck);
+
+            // Body dx
+            ilH.Append(adDxBody);
+            Instruction adNotCenter = ilH.Create(OpCodes.Ldarg_1);
+            ilH.Emit(OpCodes.Brtrue, adNotCenter);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy);
+            ilH.Emit(OpCodes.Brfalse, adDxInc);
+
+            ilH.Append(adNotCenter);
+            ilH.Emit(OpCodes.Ldloc_S, hcDx); ilH.Emit(OpCodes.Add); ilH.Emit(OpCodes.Stloc_S, hcNx);
+            ilH.Emit(OpCodes.Ldloc_S, hcNx); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Blt, adDxInc);
+            ilH.Emit(OpCodes.Ldloc_S, hcNx); ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fXMax); ilH.Emit(OpCodes.Bge, adDxInc);
+
+            // sv = savedGridValues.Get(nx, ny);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilH.Emit(OpCodes.Ldloc_S, hcNx); ilH.Emit(OpCodes.Ldloc_S, hcNy);
+            ilH.Emit(OpCodes.Call, refInt2DGet);
+            ilH.Emit(OpCodes.Stloc_S, hcSv);
+
+            // if (sv > 0 && sv <= colsCount)
+            ilH.Emit(OpCodes.Ldloc_S, hcSv); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Ble, adCheckUncol);
+            ilH.Emit(OpCodes.Ldloc_S, hcSv); ilH.Emit(OpCodes.Ldloc_S, hcColsCnt); ilH.Emit(OpCodes.Bgt, adCheckUncol);
+
+            // hcCol = crossLevel.colours[sv - 1];
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fCrossLevel); ilH.Emit(OpCodes.Ldfld, refCrossColours);
+            ilH.Emit(OpCodes.Ldloc_S, hcSv); ilH.Emit(OpCodes.Ldc_I4_1); ilH.Emit(OpCodes.Sub);
             ilH.Emit(OpCodes.Callvirt, refColsGetItem);
             ilH.Emit(OpCodes.Stloc_1);
 
-            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colR); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
-            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colG); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
-            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colB); ilH.Emit(OpCodes.Ldc_R4, 0.55f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Ldc_R4, 0.45f); ilH.Emit(OpCodes.Add);
+            // if (isGray && sv != selectedColourID) -> gray lum * 0.75f (albedo reale sprite tileDone = 192/255 = 0.75!)
+            Instruction adUseRealRgb = ilH.Create(OpCodes.Ldloc_1);
+            Instruction adSetColW    = ilH.Create(OpCodes.Ldc_R4, 1.35f);
+            ilH.Emit(OpCodes.Ldloc_S, hcIsGray); ilH.Emit(OpCodes.Brfalse, adUseRealRgb);
+            ilH.Emit(OpCodes.Ldloc_S, hcSv); ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID); ilH.Emit(OpCodes.Beq, adUseRealRgb);
+
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colR); ilH.Emit(OpCodes.Ldc_R4, 0.299f); ilH.Emit(OpCodes.Mul);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colG); ilH.Emit(OpCodes.Ldc_R4, 0.587f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Add);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colB); ilH.Emit(OpCodes.Ldc_R4, 0.114f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Add);
+            ilH.Emit(OpCodes.Ldc_R4, 0.75f); ilH.Emit(OpCodes.Mul);
+            ilH.Emit(OpCodes.Stloc_S, hcGrayLum);
+            ilH.Emit(OpCodes.Ldloc_S, hcGrayLum); ilH.Emit(OpCodes.Stloc_S, hcNr);
+            ilH.Emit(OpCodes.Ldloc_S, hcGrayLum); ilH.Emit(OpCodes.Stloc_S, hcNg);
+            ilH.Emit(OpCodes.Ldloc_S, hcGrayLum); ilH.Emit(OpCodes.Stloc_S, hcNb);
+            ilH.Emit(OpCodes.Br, adSetColW);
+
+            ilH.Append(adUseRealRgb);
+            ilH.Emit(OpCodes.Ldfld, colR); ilH.Emit(OpCodes.Ldc_R4, 0.75f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Stloc_S, hcNr);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colG); ilH.Emit(OpCodes.Ldc_R4, 0.75f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Stloc_S, hcNg);
+            ilH.Emit(OpCodes.Ldloc_1); ilH.Emit(OpCodes.Ldfld, colB); ilH.Emit(OpCodes.Ldc_R4, 0.75f); ilH.Emit(OpCodes.Mul); ilH.Emit(OpCodes.Stloc_S, hcNb);
+
+            // weight = (|dx| <= 1 && |dy| <= 1) ? 1.0f : 1.35f
+            // Trigger basso contrasto SOLO se il vicino colorato è a diretto contatto (|dx|<=1 && |dy|<=1)
+            // ED è poco saturo (sat < 0.22: bianco/grigio/argento/neutro) E vicino al grigio base (dist < 0.75)
+            ilH.Append(adSetColW);
+            ilH.Emit(OpCodes.Stloc_S, hcW);
+            ilH.Emit(OpCodes.Ldloc_S, hcDx); ilH.Emit(OpCodes.Ldc_I4_M1); ilH.Emit(OpCodes.Blt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDx); ilH.Emit(OpCodes.Ldc_I4_1);  ilH.Emit(OpCodes.Bgt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy); ilH.Emit(OpCodes.Ldc_I4_M1); ilH.Emit(OpCodes.Blt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy); ilH.Emit(OpCodes.Ldc_I4_1);  ilH.Emit(OpCodes.Bgt, adDoScore);
+            ilH.Emit(OpCodes.Ldc_R4, 1.00f); ilH.Emit(OpCodes.Stloc_S, hcW);
+
+            // Controlla saturazione del vicino colorato a contatto: se vivido (sat >= 0.22), il grigio risalta già bene!
+            ilH.Emit(OpCodes.Ldloc_S, hcNr); ilH.Emit(OpCodes.Ldloc_S, hcNg); ilH.Emit(OpCodes.Ldloc_S, hcNb);
+            ilH.Emit(OpCodes.Call, mColorSat);
+            ilH.Emit(OpCodes.Ldc_R4, 0.22f);
+            ilH.Emit(OpCodes.Bge_Un, adDoScore);
+
+            // Vicino neutro/grigio/bianco a contatto: calcola distanza dal grigio base (0.5, 0.5, 0.5)
+            ilH.Emit(OpCodes.Ldc_R4, 0.50f); ilH.Emit(OpCodes.Ldc_R4, 0.50f); ilH.Emit(OpCodes.Ldc_R4, 0.50f);
+            ilH.Emit(OpCodes.Ldloc_S, hcNr); ilH.Emit(OpCodes.Ldloc_S, hcNg); ilH.Emit(OpCodes.Ldloc_S, hcNb);
+            ilH.Emit(OpCodes.Call, mDistSq);
+            ilH.Emit(OpCodes.Stloc_S, hcDist);
+            ilH.Emit(OpCodes.Ldloc_S, hcDist); ilH.Emit(OpCodes.Ldc_R4, 0.75f); ilH.Emit(OpCodes.Bge_Un, adDoScore);
+
+            // Basso contrasto rilevato! Segna hcPainted = 1 (flag trigger)
+            ilH.Emit(OpCodes.Ldc_I4_1); ilH.Emit(OpCodes.Stloc_S, hcPainted);
+            ilH.Emit(OpCodes.Br, adDoScore);
+
+            // Uncolored neighbor: sv == -1 && mv > 0 && mv != selectedColourID -> white (1,1,1)
+            ilH.Append(adCheckUncol);
+            ilH.Emit(OpCodes.Ldc_I4_M1); ilH.Emit(OpCodes.Bne_Un, adDxInc);
+            ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fMainGridValues);
+            ilH.Emit(OpCodes.Ldloc_S, hcNx); ilH.Emit(OpCodes.Ldloc_S, hcNy);
+            ilH.Emit(OpCodes.Call, refInt2DGet);
+            ilH.Emit(OpCodes.Stloc_S, hcMv);
+            ilH.Emit(OpCodes.Ldloc_S, hcMv); ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Ble, adDxInc);
+            ilH.Emit(OpCodes.Ldloc_S, hcMv); ilH.Emit(OpCodes.Ldarg_0); ilH.Emit(OpCodes.Ldfld, fSelectedColourID); ilH.Emit(OpCodes.Beq, adDxInc);
+
+            ilH.Emit(OpCodes.Ldc_R4, 1.0f); ilH.Emit(OpCodes.Stloc_S, hcNr);
+            ilH.Emit(OpCodes.Ldc_R4, 1.0f); ilH.Emit(OpCodes.Stloc_S, hcNg);
+            ilH.Emit(OpCodes.Ldc_R4, 1.0f); ilH.Emit(OpCodes.Stloc_S, hcNb);
+            ilH.Emit(OpCodes.Ldc_R4, 1.50f); ilH.Emit(OpCodes.Stloc_S, hcW);
+            ilH.Emit(OpCodes.Ldloc_S, hcDx); ilH.Emit(OpCodes.Ldc_I4_M1); ilH.Emit(OpCodes.Blt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDx); ilH.Emit(OpCodes.Ldc_I4_1);  ilH.Emit(OpCodes.Bgt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy); ilH.Emit(OpCodes.Ldc_I4_M1); ilH.Emit(OpCodes.Blt, adDoScore);
+            ilH.Emit(OpCodes.Ldloc_S, hcDy); ilH.Emit(OpCodes.Ldc_I4_1);  ilH.Emit(OpCodes.Bgt, adDoScore);
+            ilH.Emit(OpCodes.Ldc_R4, 1.15f); ilH.Emit(OpCodes.Stloc_S, hcW);
+
+            // samples++ & update m0..m5
+            ilH.Append(adDoScore);
+            ilH.Emit(OpCodes.Ldc_I4_1); ilH.Emit(OpCodes.Add); ilH.Emit(OpCodes.Stloc_S, hcSamples);
+            EmitUpdateAllCandidates();
+
+            ilH.Append(adDxInc);
+            ilH.Emit(OpCodes.Ldc_I4_1); ilH.Emit(OpCodes.Add); ilH.Emit(OpCodes.Stloc_S, hcDx);
+            ilH.Append(adDxCheck);
+            ilH.Emit(OpCodes.Ldc_I4_2); ilH.Emit(OpCodes.Ble, adDxBody);
+
+            ilH.Append(adDyInc);
+            ilH.Emit(OpCodes.Ldc_I4_1); ilH.Emit(OpCodes.Add); ilH.Emit(OpCodes.Stloc_S, hcDy);
+            ilH.Append(adDyCheck);
+            ilH.Emit(OpCodes.Ldc_I4_2); ilH.Emit(OpCodes.Ble, adDyBody);
+
+            // Se nessun vicino colorato a contatto ha basso contrasto col grigio -> resta grigio neutro!
+            ilH.Emit(OpCodes.Ldloc_S, hcPainted); ilH.Emit(OpCodes.Brfalse, hcGrey);
+
+            // Altrimenti il grigio è poco visibile rispetto ai vicini colorati -> scegli argmax(m0..m5)
+            ilH.Emit(OpCodes.Ldloc_S, hcM0);
+            ilH.Emit(OpCodes.Stloc_S, hcBestVal);
+            ilH.Emit(OpCodes.Ldc_I4_0); ilH.Emit(OpCodes.Stloc_S, hcBestIdx);
+
+            for (int ci = 1; ci < adaptCands.Length; ci++)
+            {
+                Instruction skipBeat = ilH.Create(OpCodes.Nop);
+                ilH.Emit(OpCodes.Ldloc_S, adaptCands[ci].mVar);
+                ilH.Emit(OpCodes.Ldloc_S, hcBestVal);
+                ilH.Emit(OpCodes.Ble_Un, skipBeat);
+                ilH.Emit(OpCodes.Ldloc_S, adaptCands[ci].mVar);
+                ilH.Emit(OpCodes.Stloc_S, hcBestVal);
+                ilH.Emit(OpCodes.Ldc_I4, ci);
+                ilH.Emit(OpCodes.Stloc_S, hcBestIdx);
+                ilH.Append(skipBeat);
+            }
+
+            // Ritorna il colore vincente
+            for (int ci = 0; ci < adaptCands.Length - 1; ci++)
+            {
+                Instruction nextC = ilH.Create(OpCodes.Nop);
+                ilH.Emit(OpCodes.Ldloc_S, hcBestIdx);
+                ilH.Emit(OpCodes.Ldc_I4, ci);
+                ilH.Emit(OpCodes.Bne_Un, nextC);
+                ilH.Emit(OpCodes.Ldc_R4, adaptCands[ci].r);
+                ilH.Emit(OpCodes.Ldc_R4, adaptCands[ci].g);
+                ilH.Emit(OpCodes.Ldc_R4, adaptCands[ci].b);
+                ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
+                ilH.Emit(OpCodes.Ret);
+                ilH.Append(nextC);
+            }
+            var lastC = adaptCands[adaptCands.Length - 1];
+            ilH.Emit(OpCodes.Ldc_R4, lastC.r);
+            ilH.Emit(OpCodes.Ldc_R4, lastC.g);
+            ilH.Emit(OpCodes.Ldc_R4, lastC.b);
             ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
             ilH.Emit(OpCodes.Ret);
 
-            // Style 0 (default): Grigio classico (0.5, 0.5, 0.5)
+            // Style 0 (default) & Adattivo quando non serve cambiare colore: Grigio classico (0.5, 0.5, 0.5)
             ilH.Append(hcGrey);
             ilH.Emit(OpCodes.Ldc_R4, 0.5f);
             ilH.Emit(OpCodes.Ldc_R4, 0.5f);
             ilH.Emit(OpCodes.Newobj, colorCtor3Ref);
             ilH.Emit(OpCodes.Ret);
 
-            // Aggiorna in-place UpdateGrayscale e SetSingleCell: sostituisce (0.5f, 0.5f, 0.5f, newobj Color) con this.PB_GetHighlightColor()
-            ReplaceHardcodedGreyWithHighlightCall(mUpdateGrayscale, mHighCol);
-            ReplaceHardcodedGreyWithHighlightCall(mSetSingleCell, mHighCol);
+            // public void PB_RefreshAdaptiveNeighbors(int cx, int cy) — aggiorna in tempo reale i vicini evidenziati 5x5
+            MethodDefinition? existingRefAdapt = clickTest.Methods.FirstOrDefault(m => m.Name == MethodRefreshAdapt);
+            bool alreadyHadRefAdapt = existingRefAdapt != null;
+            MethodDefinition mRefAdapt = existingRefAdapt ?? new MethodDefinition(MethodRefreshAdapt, MethodAttributes.Public, mod.TypeSystem.Void);
+            if (!alreadyHadRefAdapt)
+                clickTest.Methods.Add(mRefAdapt);
 
-            // ── G. INSTALLA / AGGIORNA HOOK V4.4 + V4.5 (EVENTI STAGIONALI + 6 COLORI EVIDENZIATORE) ───
+            mRefAdapt.Parameters.Clear();
+            mRefAdapt.Parameters.Add(new ParameterDefinition("cx", ParameterAttributes.None, mod.TypeSystem.Int32));
+            mRefAdapt.Parameters.Add(new ParameterDefinition("cy", ParameterAttributes.None, mod.TypeSystem.Int32));
+            mRefAdapt.Body.Instructions.Clear();
+            mRefAdapt.Body.Variables.Clear();
+            mRefAdapt.Body.ExceptionHandlers.Clear();
+            mRefAdapt.Body.InitLocals = true;
+
+            var raDy  = new VariableDefinition(mod.TypeSystem.Int32); // 0
+            var raDx  = new VariableDefinition(mod.TypeSystem.Int32); // 1
+            var raNy  = new VariableDefinition(mod.TypeSystem.Int32); // 2
+            var raNx  = new VariableDefinition(mod.TypeSystem.Int32); // 3
+            var raPos = new VariableDefinition(typeVec3Int);          // 4
+            mRefAdapt.Body.Variables.Add(raDy);
+            mRefAdapt.Body.Variables.Add(raDx);
+            mRefAdapt.Body.Variables.Add(raNy);
+            mRefAdapt.Body.Variables.Add(raNx);
+            mRefAdapt.Body.Variables.Add(raPos);
+
+            ILProcessor ilRa = mRefAdapt.Body.GetILProcessor();
+            Instruction raRet     = ilRa.Create(OpCodes.Ret);
+            Instruction raDyCheck = ilRa.Create(OpCodes.Ldloc_0);
+            Instruction raDyBody  = ilRa.Create(OpCodes.Ldarg_2);
+            Instruction raDyInc   = ilRa.Create(OpCodes.Ldloc_0);
+            Instruction raDxCheck = ilRa.Create(OpCodes.Ldloc_1);
+            Instruction raDxBody  = ilRa.Create(OpCodes.Ldloc_1);
+            Instruction raDxInc   = ilRa.Create(OpCodes.Ldloc_1);
+
+            // Fast exit se non siamo in modalità Evidenziatore Adattivo (Style == 5)
+            ilRa.Emit(OpCodes.Ldsfld, fldHighRef);     ilRa.Emit(OpCodes.Brfalse, raRet);
+            ilRa.Emit(OpCodes.Ldsfld, fldHighStyle);   ilRa.Emit(OpCodes.Ldc_I4_5); ilRa.Emit(OpCodes.Bne_Un, raRet);
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fTilemap);         ilRa.Emit(OpCodes.Call, objOpImplicit); ilRa.Emit(OpCodes.Brfalse, raRet);
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fMainGridValues);  ilRa.Emit(OpCodes.Brfalse, raRet);
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fSavedGridValues); ilRa.Emit(OpCodes.Brfalse, raRet);
+
+            ilRa.Emit(OpCodes.Ldc_I4, -2); ilRa.Emit(OpCodes.Stloc_0);
+            ilRa.Emit(OpCodes.Br, raDyCheck);
+
+            ilRa.Append(raDyBody);
+            ilRa.Emit(OpCodes.Ldloc_0); ilRa.Emit(OpCodes.Add); ilRa.Emit(OpCodes.Stloc_2);
+            ilRa.Emit(OpCodes.Ldloc_2); ilRa.Emit(OpCodes.Ldc_I4_0); ilRa.Emit(OpCodes.Blt, raDyInc);
+            ilRa.Emit(OpCodes.Ldloc_2); ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fYMax); ilRa.Emit(OpCodes.Bge, raDyInc);
+
+            ilRa.Emit(OpCodes.Ldc_I4, -2); ilRa.Emit(OpCodes.Stloc_1);
+            ilRa.Emit(OpCodes.Br, raDxCheck);
+
+            ilRa.Append(raDxBody);
+            Instruction raNotSelf = ilRa.Create(OpCodes.Ldarg_1);
+            ilRa.Emit(OpCodes.Brtrue, raNotSelf);
+            ilRa.Emit(OpCodes.Ldloc_0); ilRa.Emit(OpCodes.Brfalse, raDxInc);
+
+            ilRa.Append(raNotSelf);
+            ilRa.Emit(OpCodes.Ldloc_1); ilRa.Emit(OpCodes.Add); ilRa.Emit(OpCodes.Stloc_3);
+            ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldc_I4_0); ilRa.Emit(OpCodes.Blt, raDxInc);
+            ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fXMax); ilRa.Emit(OpCodes.Bge, raDxInc);
+
+            // Solo celle non colorate (saved == -1) del colore attivo (main == selectedColourID)
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fSavedGridValues);
+            ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldloc_2);
+            ilRa.Emit(OpCodes.Call, refInt2DGet);
+            ilRa.Emit(OpCodes.Ldc_I4_M1); ilRa.Emit(OpCodes.Bne_Un, raDxInc);
+
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fMainGridValues);
+            ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldloc_2);
+            ilRa.Emit(OpCodes.Call, refInt2DGet);
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fSelectedColourID);
+            ilRa.Emit(OpCodes.Bne_Un, raDxInc);
+
+            ilRa.Emit(OpCodes.Ldloca_S, raPos);
+            ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldloc_2); ilRa.Emit(OpCodes.Ldc_I4_0);
+            ilRa.Emit(OpCodes.Call, vec3IntCtor3);
+
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fTilemap);
+            ilRa.Emit(OpCodes.Ldloc_S, raPos); ilRa.Emit(OpCodes.Ldc_I4_0);
+            ilRa.Emit(OpCodes.Callvirt, refTileSetFlags);
+
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldfld, fTilemap);
+            ilRa.Emit(OpCodes.Ldloc_S, raPos);
+            ilRa.Emit(OpCodes.Ldarg_0); ilRa.Emit(OpCodes.Ldloc_3); ilRa.Emit(OpCodes.Ldloc_2);
+            ilRa.Emit(OpCodes.Call, mHighCol);
+            ilRa.Emit(OpCodes.Callvirt, refTileSetColor);
+
+            ilRa.Append(raDxInc);
+            ilRa.Emit(OpCodes.Ldc_I4_1); ilRa.Emit(OpCodes.Add); ilRa.Emit(OpCodes.Stloc_1);
+            ilRa.Append(raDxCheck);
+            ilRa.Emit(OpCodes.Ldc_I4_2); ilRa.Emit(OpCodes.Ble, raDxBody);
+
+            ilRa.Append(raDyInc);
+            ilRa.Emit(OpCodes.Ldc_I4_1); ilRa.Emit(OpCodes.Add); ilRa.Emit(OpCodes.Stloc_0);
+            ilRa.Append(raDyCheck);
+            ilRa.Emit(OpCodes.Ldc_I4_2); ilRa.Emit(OpCodes.Ble, raDyBody);
+
+            ilRa.Append(raRet);
+
+            // Aggiorna in-place UpdateGrayscale e SetSingleCell: sostituisce (0.5f, 0.5f, 0.5f, newobj Color) con this.PB_GetHighlightColor(x, y)
+            ReplaceHardcodedGreyWithHighlightCall(mUpdateGrayscale, mHighCol, useLocals01: true);
+            ReplaceHardcodedGreyWithHighlightCall(mSetSingleCell, mHighCol, useLocals01: false);
+
+            // Inietta this.PB_RefreshAdaptiveNeighbors(x, y) in SetSingleCell sui percorsi di cella colorata
+            if (!alreadyHadRefAdapt)
+            {
+                InjectAdaptiveNeighborRefreshInSetSingleCell(mSetSingleCell, mRefAdapt);
+            }
+
+            // ── G. INSTALLA / AGGIORNA HOOK V4.4 + V4.5 + V4.6 (EVENTI + EVIDENZIATORE ADATTIVO) ───
             FieldDefinition? fldHookV44 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV44);
             if (fldHookV44 == null)
             {
@@ -2356,6 +2786,24 @@ internal sealed class AssemblyIlPatcher
             {
                 fldHookV45 = new FieldDefinition(FieldHookV45, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
                 clickTest.Fields.Add(fldHookV45);
+            }
+            FieldDefinition? fldHookV46 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV46);
+            if (fldHookV46 == null)
+            {
+                fldHookV46 = new FieldDefinition(FieldHookV46, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV46);
+            }
+            FieldDefinition? fldHookV47 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV47);
+            if (fldHookV47 == null)
+            {
+                fldHookV47 = new FieldDefinition(FieldHookV47, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV47);
+            }
+            FieldDefinition? fldHookV48 = clickTest.Fields.FirstOrDefault(f => f.Name == FieldHookV48);
+            if (fldHookV48 == null)
+            {
+                fldHookV48 = new FieldDefinition(FieldHookV48, FieldAttributes.Public | FieldAttributes.Static, mod.TypeSystem.Boolean);
+                clickTest.Fields.Add(fldHookV48);
             }
 
             MethodDefinition? existingReadSeas = clickTest.Methods.FirstOrDefault(m => m.Name == MethodReadSeasonal);
@@ -2413,27 +2861,52 @@ internal sealed class AssemblyIlPatcher
         return true;
     }
 
-    private static void ReplaceHardcodedGreyWithHighlightCall(MethodDefinition method, MethodDefinition mHighCol)
+    private static void ReplaceHardcodedGreyWithHighlightCall(MethodDefinition method, MethodDefinition mHighCol, bool useLocals01)
     {
         ConvertShortBranchesToFull(method.Body);
         var ins = method.Body.Instructions;
         for (int idx = 0; idx + 3 < ins.Count; idx++)
         {
-            if (ins[idx].OpCode == OpCodes.Ldc_R4 && ins[idx].Operand is float f0 && Math.Abs(f0 - 0.5f) < 0.001f &&
+            bool isGreyCtor =
+                ins[idx].OpCode == OpCodes.Ldc_R4 && ins[idx].Operand is float f0 && Math.Abs(f0 - 0.5f) < 0.001f &&
                 ins[idx + 1].OpCode == OpCodes.Ldc_R4 && ins[idx + 1].Operand is float f1 && Math.Abs(f1 - 0.5f) < 0.001f &&
                 ins[idx + 2].OpCode == OpCodes.Ldc_R4 && ins[idx + 2].Operand is float f2 && Math.Abs(f2 - 0.5f) < 0.001f &&
-                ins[idx + 3].OpCode == OpCodes.Newobj && ins[idx + 3].Operand is MethodReference mr && mr.DeclaringType.Name == "Color")
+                ins[idx + 3].OpCode == OpCodes.Newobj && ins[idx + 3].Operand is MethodReference mr && mr.DeclaringType.Name == "Color";
+
+            bool isLegacyCall =
+                ins[idx].OpCode == OpCodes.Ldarg_0 &&
+                ins[idx + 1].OpCode == OpCodes.Call && ins[idx + 1].Operand is MethodReference mrLegacy && mrLegacy.Name == MethodGetHighColor &&
+                ins[idx + 2].OpCode == OpCodes.Nop &&
+                ins[idx + 3].OpCode == OpCodes.Nop;
+
+            if (isGreyCtor || isLegacyCall)
             {
                 // Mantiene ins[idx] in-place così eventuali branch che puntavano a ins[idx] restano 100% validi!
                 ins[idx].OpCode = OpCodes.Ldarg_0;
                 ins[idx].Operand = null;
-                ins[idx + 1].OpCode = OpCodes.Call;
-                ins[idx + 1].Operand = mHighCol;
-                ins[idx + 2].OpCode = OpCodes.Nop;
+                ins[idx + 1].OpCode = useLocals01 ? OpCodes.Ldloc_0 : OpCodes.Ldarg_1;
+                ins[idx + 1].Operand = null;
+                ins[idx + 2].OpCode = useLocals01 ? OpCodes.Ldloc_1 : OpCodes.Ldarg_2;
                 ins[idx + 2].Operand = null;
-                ins[idx + 3].OpCode = OpCodes.Nop;
-                ins[idx + 3].Operand = null;
+                ins[idx + 3].OpCode = OpCodes.Call;
+                ins[idx + 3].Operand = mHighCol;
             }
+        }
+    }
+
+    private static void InjectAdaptiveNeighborRefreshInSetSingleCell(MethodDefinition mSetSingleCell, MethodDefinition mRefAdapt)
+    {
+        ConvertShortBranchesToFull(mSetSingleCell.Body);
+        ILProcessor il = mSetSingleCell.Body.GetILProcessor();
+
+        // Trova il ret finale (dopo SetTile con tileDone — cella colorata correttamente)
+        Instruction lastRet = mSetSingleCell.Body.Instructions[mSetSingleCell.Body.Instructions.Count - 1];
+        if (lastRet.OpCode == OpCodes.Ret)
+        {
+            il.InsertBefore(lastRet, il.Create(OpCodes.Ldarg_0));
+            il.InsertBefore(lastRet, il.Create(OpCodes.Ldarg_1));
+            il.InsertBefore(lastRet, il.Create(OpCodes.Ldarg_2));
+            il.InsertBefore(lastRet, il.Create(OpCodes.Call, mRefAdapt));
         }
     }
 

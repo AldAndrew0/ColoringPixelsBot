@@ -331,7 +331,7 @@ internal sealed class GameModService : IGameModService
                 2 => "Magenta",
                 3 => "Lime",
                 4 => "Viola",
-                5 => "Anteprima",
+                5 => "Adattivo",
                 _ => "Grigio"
             };
             if (IsActiveHookReady(managedDir))

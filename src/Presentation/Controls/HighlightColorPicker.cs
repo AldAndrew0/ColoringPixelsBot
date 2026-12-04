@@ -9,21 +9,21 @@ namespace PixelBot.Presentation.Controls;
 /// <summary>
 /// Selettore visivo a quadratini colore per l'Evidenziatore:
 /// -1 = Spento (trasparente con ×), 0 = Grigio, 1 = Ciano Elettrico,
-/// 2 = Magenta Neon, 3 = Lime Acido, 4 = Viola UV, 5 = Anteprima colore reale.
+/// 2 = Magenta Neon, 3 = Lime Acido, 4 = Viola UV, 5 = Adattivo in tempo reale.
 /// </summary>
 internal sealed class HighlightColorPicker : Control
 {
-    private readonly record struct SwatchDef(int Code, Color SwatchColor, string TipText, bool IsOff, bool IsPreview);
+    private readonly record struct SwatchDef(int Code, Color SwatchColor, string TipText, bool IsOff, bool IsAdaptive);
 
     private static readonly SwatchDef[] Swatches =
     {
-        new(-1, Color.Transparent,                "Evidenziatore: Spento (×)",                      IsOff: true,  IsPreview: false),
-        new(0,  Color.FromArgb(164, 174, 188),    "Evidenziatore: Grigio neutro",                   IsOff: false, IsPreview: false),
-        new(1,  Color.FromArgb(30, 230, 250),     "Evidenziatore: Ciano Elettrico (alto contrasto)",IsOff: false, IsPreview: false),
-        new(2,  Color.FromArgb(255, 46, 245),     "Evidenziatore: Magenta Neon (raro nei disegni)", IsOff: false, IsPreview: false),
-        new(3,  Color.FromArgb(156, 255, 26),     "Evidenziatore: Lime Acido (ultra visibile)",     IsOff: false, IsPreview: false),
-        new(4,  Color.FromArgb(166, 77, 255),     "Evidenziatore: Viola UV (alto contrasto)",       IsOff: false, IsPreview: false),
-        new(5,  Color.FromArgb(236, 210, 148),    "Evidenziatore: Anteprima colore reale (✦)",      IsOff: false, IsPreview: true)
+        new(-1, Color.Transparent,                "Evidenziatore: Spento (×)",                                     IsOff: true,  IsAdaptive: false),
+        new(0,  Color.FromArgb(164, 174, 188),    "Evidenziatore: Grigio neutro",                                  IsOff: false, IsAdaptive: false),
+        new(1,  Color.FromArgb(30, 230, 250),     "Evidenziatore: Ciano Elettrico (alto contrasto)",               IsOff: false, IsAdaptive: false),
+        new(2,  Color.FromArgb(255, 46, 245),     "Evidenziatore: Magenta Neon (raro nei disegni)",                IsOff: false, IsAdaptive: false),
+        new(3,  Color.FromArgb(156, 255, 26),     "Evidenziatore: Lime Acido (ultra visibile)",                    IsOff: false, IsAdaptive: false),
+        new(4,  Color.FromArgb(166, 77, 255),     "Evidenziatore: Viola UV (alto contrasto)",                      IsOff: false, IsAdaptive: false),
+        new(5,  Color.FromArgb(164, 174, 188),    "Evidenziatore: Adattivo (base grigio, cambia colore in tempo reale se poco visibile)", IsOff: false, IsAdaptive: true)
     };
 
     private readonly ModToolTip? _toolTip;
@@ -168,29 +168,35 @@ internal sealed class HighlightColorPicker : Control
                 g.DrawLine(penX, inner.Left + 5, inner.Top + 4, inner.Right - 5, inner.Bottom - 4);
                 g.DrawLine(penX, inner.Right - 5, inner.Top + 4, inner.Left + 5, inner.Bottom - 4);
             }
-            else if (sw.IsPreview)
+            else if (sw.IsAdaptive)
             {
+                // Quadranti vividi della palette adattiva (Corallo, Ciano, Lime, Magenta) + rombo contrasto B/N
                 int hw = inner.Width / 2;
                 int hh = inner.Height / 2;
-                using (var b1 = new SolidBrush(Color.FromArgb(244, 152, 158))) g.FillRectangle(b1, inner.X, inner.Y, hw, hh);
-                using (var b2 = new SolidBrush(Color.FromArgb(246, 218, 140))) g.FillRectangle(b2, inner.X + hw, inner.Y, inner.Width - hw, hh);
-                using (var b3 = new SolidBrush(Color.FromArgb(148, 224, 174))) g.FillRectangle(b3, inner.X, inner.Y + hh, hw, inner.Height - hh);
-                using (var b4 = new SolidBrush(Color.FromArgb(156, 186, 246))) g.FillRectangle(b4, inner.X + hw, inner.Y + hh, inner.Width - hw, inner.Height - hh);
+                using (var b1 = new SolidBrush(Color.FromArgb(255, 44, 52)))  g.FillRectangle(b1, inner.X, inner.Y, hw, hh);
+                using (var b2 = new SolidBrush(Color.FromArgb(0, 234, 255)))  g.FillRectangle(b2, inner.X + hw, inner.Y, inner.Width - hw, hh);
+                using (var b3 = new SolidBrush(Color.FromArgb(124, 255, 16))) g.FillRectangle(b3, inner.X, inner.Y + hh, hw, inner.Height - hh);
+                using (var b4 = new SolidBrush(Color.FromArgb(255, 26, 224))) g.FillRectangle(b4, inner.X + hw, inner.Y + hh, inner.Width - hw, inner.Height - hh);
 
                 if (is3D)
                 {
-                    using var sh = new SolidBrush(Color.FromArgb(85, 0, 0, 0));
+                    using var sh = new SolidBrush(Color.FromArgb(95, 0, 0, 0));
                     g.FillRectangle(sh, inner.X, inner.Bottom - extrude, inner.Width, extrude);
                     g.FillRectangle(sh, inner.Right - 2, inner.Y, 2, inner.Height);
                 }
 
                 int cx = inner.X + inner.Width / 2;
                 int cy = inner.Y + (inner.Height - (is3D ? 2 : 0)) / 2;
-                using var star = new SolidBrush(Color.FromArgb(20, 18, 26));
-                g.FillRectangle(star, cx - 1, cy - 4, 2, 8);
-                g.FillRectangle(star, cx - 4, cy - 1, 8, 2);
-                using var starHi = new SolidBrush(Color.White);
-                g.FillRectangle(starHi, cx - 1, cy - 1, 2, 2);
+                // Rombo contrasto pixel-art (esterno scuro, interno bianco + nucleo nero)
+                using var dark = new SolidBrush(Color.FromArgb(16, 16, 22));
+                g.FillRectangle(dark, cx - 2, cy - 5, 4, 10);
+                g.FillRectangle(dark, cx - 5, cy - 2, 10, 4);
+                g.FillRectangle(dark, cx - 4, cy - 4, 8, 8);
+                using var light = new SolidBrush(Color.White);
+                g.FillRectangle(light, cx - 1, cy - 3, 2, 6);
+                g.FillRectangle(light, cx - 3, cy - 1, 6, 2);
+                g.FillRectangle(light, cx - 2, cy - 2, 4, 4);
+                g.FillRectangle(dark, cx - 1, cy - 1, 2, 2);
             }
             else
             {

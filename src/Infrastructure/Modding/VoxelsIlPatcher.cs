@@ -28,12 +28,15 @@ internal sealed class VoxelsIlPatcher
     private const string FieldFocusIdx       = "PB_FocusIdx";
     private const string FieldHighlightStyle = "PB_HighlightStyle";
     private const string FieldLastSeasonal   = "PB_LastSeasonal";
-    private const string FieldHookV3         = "PB_VoxelHookV3";
+    private const string FieldHookV6         = "PB_VoxelHookV6";
     private const string FieldMatGray        = "PB_MatGray";
     private const string FieldMatCyan        = "PB_MatCyan";
     private const string FieldMatMagenta     = "PB_MatMagenta";
     private const string FieldMatLime        = "PB_MatLime";
     private const string FieldMatViolet      = "PB_MatViolet";
+    private const string FieldMatCoral       = "PB_MatCoral";
+    private const string FieldMatYellow      = "PB_MatYellow";
+    private const string FieldMatBlue        = "PB_MatBlue";
 
     private const string MethodSyncFlags       = "PB_SyncFlags";
     private const string MethodExportState     = "PB_ExportState";
@@ -41,6 +44,10 @@ internal sealed class VoxelsIlPatcher
     private const string MethodApplyBrush      = "PB_ApplyBrush";
     private const string MethodFocusMissing    = "PB_FocusMissingVoxel";
     private const string MethodGetHighMat      = "PB_GetHighlightMaterial";
+    private const string MethodColorDistSq     = "PB_ColorDistSq";
+    private const string MethodColorSat        = "PB_ColorSat";
+    private const string MethodPickAdaptive    = "PB_PickAdaptiveStyle";
+    private const string MethodRefreshAdapt    = "PB_RefreshAdaptiveNeighbors";
     private const string MethodReadSeasonal    = "PB_ReadSeasonalOverride";
     private const string MethodApplySeasonal   = "PB_ApplySeasonalOverride";
 
@@ -74,13 +81,14 @@ internal sealed class VoxelsIlPatcher
             if (builder == null)
                 return false;
 
-            return builder.Fields.Any(f => f.Name == FieldHookV3) &&
+            return builder.Fields.Any(f => f.Name == FieldHookV6) &&
                    builder.Methods.Any(m => m.Name == MethodSyncFlags) &&
                    builder.Methods.Any(m => m.Name == MethodExportState) &&
                    builder.Methods.Any(m => m.Name == MethodInEngineStep) &&
                    builder.Methods.Any(m => m.Name == MethodApplyBrush) &&
                    builder.Methods.Any(m => m.Name == MethodFocusMissing) &&
                    builder.Methods.Any(m => m.Name == MethodGetHighMat) &&
+                   builder.Methods.Any(m => m.Name == MethodRefreshAdapt) &&
                    builder.Methods.Any(m => m.Name == MethodReadSeasonal) &&
                    builder.Methods.Any(m => m.Name == MethodApplySeasonal);
         }
@@ -164,11 +172,16 @@ internal sealed class VoxelsIlPatcher
 
                 TypeReference trBool     = mod.TypeSystem.Boolean;
                 TypeReference trInt32    = mod.TypeSystem.Int32;
+                TypeReference trSingle   = mod.TypeSystem.Single;
                 TypeReference trString   = mod.TypeSystem.String;
                 TypeReference trVoid     = mod.TypeSystem.Void;
                 TypeReference trMaterial = mod.ImportReference(tdMaterial);
                 TypeReference trColor    = mod.ImportReference(tdColor);
                 TypeReference trVec3     = mod.ImportReference(tdVec3);
+
+                FieldReference fColR = mod.ImportReference(tdColor.Fields.First(f => f.Name == "r"));
+                FieldReference fColG = mod.ImportReference(tdColor.Fields.First(f => f.Name == "g"));
+                FieldReference fColB = mod.ImportReference(tdColor.Fields.First(f => f.Name == "b"));
 
                 MethodReference fnFileExists = mod.ImportReference(tdFile.Methods.First(m => m.Name == "Exists" && m.Parameters.Count == 1));
                 MethodReference fnFileDelete = mod.ImportReference(tdFile.Methods.First(m => m.Name == "Delete" && m.Parameters.Count == 1));
@@ -188,6 +201,7 @@ internal sealed class VoxelsIlPatcher
                 MethodReference fnGetPos     = mod.ImportReference(tdTransform.Methods.First(m => m.Name == "get_position"));
                 MethodReference fnMatCtor    = mod.ImportReference(tdMaterial.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.Name == "Material"));
                 MethodReference fnMatSetCol  = mod.ImportReference(tdMaterial.Methods.First(m => m.Name == "set_color" && m.Parameters.Count == 1));
+                MethodReference fnMatGetCol  = mod.ImportReference(tdMaterial.Methods.First(m => m.Name == "get_color" && m.Parameters.Count == 0));
                 MethodReference fnColorCtor4 = mod.ImportReference(tdColor.Methods.First(m => m.Name == ".ctor" && m.Parameters.Count == 4));
 
                 // Helper campi statici su Builder
@@ -207,12 +221,15 @@ internal sealed class VoxelsIlPatcher
                 FieldDefinition fldFocusIdx       = AddStaticField(FieldFocusIdx, trInt32);
                 FieldDefinition fldHighlightStyle = AddStaticField(FieldHighlightStyle, trInt32);
                 FieldDefinition fldLastSeasonal   = AddStaticField(FieldLastSeasonal, trInt32);
-                AddStaticField(FieldHookV3, trInt32);
+                AddStaticField(FieldHookV6, trInt32);
                 FieldDefinition fldMatGray        = AddStaticField(FieldMatGray, trMaterial);
                 FieldDefinition fldMatCyan        = AddStaticField(FieldMatCyan, trMaterial);
                 FieldDefinition fldMatMagenta     = AddStaticField(FieldMatMagenta, trMaterial);
                 FieldDefinition fldMatLime        = AddStaticField(FieldMatLime, trMaterial);
                 FieldDefinition fldMatViolet      = AddStaticField(FieldMatViolet, trMaterial);
+                FieldDefinition fldMatCoral       = AddStaticField(FieldMatCoral, trMaterial);
+                FieldDefinition fldMatYellow      = AddStaticField(FieldMatYellow, trMaterial);
+                FieldDefinition fldMatBlue        = AddStaticField(FieldMatBlue, trMaterial);
 
                 // Riferimenti campi/metodi nativi di Builder, CubeClickable, Camera, EventManager
                 FieldDefinition fClickableList = builder.Fields.First(f => f.Name == "clickableObjects");
@@ -225,7 +242,9 @@ internal sealed class VoxelsIlPatcher
                 FieldDefinition fGameState     = builder.Fields.First(f => f.Name == "gameState");
                 FieldDefinition fAnimating     = builder.Fields.First(f => f.Name == "animatingLayerAppearence");
                 FieldDefinition fBaseMat       = builder.Fields.First(f => f.Name == "baseMat");
+                FieldDefinition fMats          = builder.Fields.First(f => f.Name == "mats");
                 FieldDefinition fMatsIncDef    = builder.Fields.First(f => f.Name == "matsIncorrectDefault");
+                FieldDefinition fVoxelProgress = builder.Fields.First(f => f.Name == "voxelProgress");
 
                 MethodDefinition mBuilderGetInst = builder.Methods.First(m => m.Name == "get_Inst");
                 MethodDefinition mBuilderSetCol  = builder.Methods.First(m => m.Name == "SetCol" && m.Parameters.Count == 1);
@@ -233,13 +252,14 @@ internal sealed class VoxelsIlPatcher
                 MethodDefinition mBuilderRefresh = builder.Methods.First(m => m.Name == "RefreshCubes" && m.Parameters.Count == 0);
                 MethodDefinition mBuilderUpdate  = builder.Methods.First(m => m.Name == "Update" && m.Parameters.Count == 0);
 
-                FieldDefinition fCubeX      = cubeClickable.Fields.First(f => f.Name == "x");
-                FieldDefinition fCubeY      = cubeClickable.Fields.First(f => f.Name == "y");
-                FieldDefinition fCubeZ      = cubeClickable.Fields.First(f => f.Name == "z");
-                FieldDefinition fCubeCol    = cubeClickable.Fields.First(f => f.Name == "colIndex");
-                FieldDefinition fCubeBurnt  = cubeClickable.Fields.First(f => f.Name == "burnt");
-                MethodDefinition mCubeHold  = cubeClickable.Methods.First(m => m.Name == "Holding");
-                MethodDefinition mCubeRefr  = cubeClickable.Methods.First(m => m.Name == "RefreshGraphics");
+                FieldDefinition fCubeX        = cubeClickable.Fields.First(f => f.Name == "x");
+                FieldDefinition fCubeY        = cubeClickable.Fields.First(f => f.Name == "y");
+                FieldDefinition fCubeZ        = cubeClickable.Fields.First(f => f.Name == "z");
+                FieldDefinition fCubeCol      = cubeClickable.Fields.First(f => f.Name == "colIndex");
+                FieldDefinition fCubeBurnt    = cubeClickable.Fields.First(f => f.Name == "burnt");
+                FieldDefinition fCubeDarkMode = cubeClickable.Fields.First(f => f.Name == "darkMode");
+                MethodDefinition mCubeHold    = cubeClickable.Methods.First(m => m.Name == "Holding");
+                MethodDefinition mCubeRefr    = cubeClickable.Methods.First(m => m.Name == "RefreshGraphics");
 
                 MethodDefinition mCamGetInst = cameraMgr.Methods.First(m => m.Name == "get_Inst");
                 FieldDefinition fCamTarget   = cameraMgr.Fields.First(f => f.Name == "targetPos");
@@ -262,6 +282,8 @@ internal sealed class VoxelsIlPatcher
                 EnsureInternalAccess(fCubeZ);
                 EnsureInternalAccess(fCubeCol);
                 EnsureInternalAccess(fCubeBurnt);
+                EnsureInternalAccess(fCubeDarkMode);
+                EnsureInternalAccess(mCubeRefr);
                 EnsureInternalAccess(mCamGetInst);
                 EnsureInternalAccess(fCamTarget);
                 EnsureInternalAccess(fCamScroll);
@@ -287,6 +309,8 @@ internal sealed class VoxelsIlPatcher
                 var listMatType = (GenericInstanceType)fMatsIncDef.FieldType;
                 MethodReference fnMatListCount = MakeGenericMethodRef(mod, listMatType, tdListGeneric.Methods.First(m => m.Name == "get_Count"));
                 MethodReference fnMatListItem  = MakeGenericMethodRef(mod, listMatType, tdListGeneric.Methods.First(m => m.Name == "get_Item"));
+                MethodReference fnVoxelProgGet = (MethodReference)mBuilderSelect.Body.Instructions
+                    .First(i => i.Operand is MethodReference mr && mr.Name == "Get" && mr.DeclaringType.FullName.Contains("Int16")).Operand;
 
                 // ── 1. PB_ReadSeasonalOverride() : int ────────────────────────
                 var mReadSeasonal = BuildReadSeasonalMethod(
@@ -299,12 +323,36 @@ internal sealed class VoxelsIlPatcher
                     mReadSeasonal, fEvtEvents, fEvtCurrent, fEvtInit, fEvtActive, fEvtDataEnum, mEvtRefresh);
                 builder.Methods.Add(mApplySeasonal);
 
-                // ── 3. PB_GetHighlightMaterial(Material, CubeClickable) : Material
+                // ── 3a. PB_ColorDistSq + PB_ColorSat + PB_PickAdaptiveStyle + PB_RefreshAdaptiveNeighbors
+                var mColorDistSq = BuildColorDistSqMethod(trSingle);
+                builder.Methods.Add(mColorDistSq);
+
+                var mColorSat = BuildColorSatMethod(trSingle);
+                builder.Methods.Add(mColorSat);
+
+                var mPickAdaptive = BuildPickAdaptiveStyleMethod(
+                    trInt32, trSingle, trMaterial, trColor, builder, cubeClickable,
+                    fVoxelProgress, fMats, fXBounds, fYBounds, fZBounds,
+                    fCubeX, fCubeY, fCubeZ, fCubeDarkMode,
+                    fnVoxelProgGet, fnMatListCount, fnMatListItem, fnObjBool, fnMatGetCol,
+                    fColR, fColG, fColB, mColorDistSq, mColorSat);
+                builder.Methods.Add(mPickAdaptive);
+
+                var mRefreshAdapt = BuildRefreshAdaptiveNeighborsMethod(
+                    trVoid, trInt32, cubeClickable,
+                    fldHighlighter, fldHighlightStyle, fClickableList, fSelCol,
+                    fCubeX, fCubeY, fCubeZ, fCubeCol, fCubeBurnt,
+                    fnCubeListCount, fnCubeListItem, fnMathAbs, mCubeRefr);
+                builder.Methods.Add(mRefreshAdapt);
+
+                // ── 3b. PB_GetHighlightMaterial(Material, CubeClickable) : Material
                 var mGetHighMat = BuildGetHighlightMaterialMethod(
                     trMaterial, trInt32, cubeClickable,
-                    fldHighlighter, fldHighlightStyle, fldMatGray, fldMatCyan, fldMatMagenta, fldMatLime, fldMatViolet,
-                    mBuilderGetInst, fBaseMat, fMatsIncDef, fCubeCol,
-                    fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, fnMatListCount, fnMatListItem);
+                    fldHighlighter, fldHighlightStyle,
+                    fldMatGray, fldMatCyan, fldMatMagenta, fldMatLime, fldMatViolet,
+                    fldMatCoral, fldMatYellow, fldMatBlue,
+                    mBuilderGetInst, fBaseMat, mPickAdaptive,
+                    fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4);
                 builder.Methods.Add(mGetHighMat);
 
                 // ── 4. PB_ExportState() : void ────────────────────────────────
@@ -354,9 +402,9 @@ internal sealed class VoxelsIlPatcher
                 ExpandShortBranches(mBuilderUpdate.Body);
                 PatchBuilderUpdate(mBuilderUpdate, mSyncFlags, mInEngineStep);
 
-                // ── 10. Patch Builder::SelectCube() (No-Errori) ───────────────
+                // ── 10. Patch Builder::SelectCube() (No-Errori + Refresh Adattivo live) ───
                 ExpandShortBranches(mBuilderSelect.Body);
-                PatchBuilderSelectCube(mBuilderSelect, fldNoErrors, fSelCol);
+                PatchBuilderSelectCube(mBuilderSelect, fldNoErrors, fSelCol, mRefreshAdapt);
 
                 // ── 11. Patch CubeClickable::Holding() (Pennello Largo) ───────
                 ExpandShortBranches(mCubeHold.Body);
@@ -557,15 +605,411 @@ internal sealed class VoxelsIlPatcher
         return m;
     }
 
+    private static MethodDefinition BuildColorDistSqMethod(TypeReference trSingle)
+    {
+        // public static float PB_ColorDistSq(float r1, float g1, float b1, float r2, float g2, float b2)
+        var m = new MethodDefinition(MethodColorDistSq, MethodAttributes.Public | MethodAttributes.Static, trSingle);
+        m.Parameters.Add(new ParameterDefinition("r1", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("g1", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("b1", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("r2", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("g2", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("b2", ParameterAttributes.None, trSingle));
+        m.Body.InitLocals = true;
+        var vDr = new VariableDefinition(trSingle);
+        var vDg = new VariableDefinition(trSingle);
+        var vDb = new VariableDefinition(trSingle);
+        m.Body.Variables.Add(vDr);
+        m.Body.Variables.Add(vDg);
+        m.Body.Variables.Add(vDb);
+
+        var il = m.Body.GetILProcessor();
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldarg_3)); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Stloc, vDr));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldarg_S, m.Parameters[4])); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Stloc, vDg));
+        il.Append(il.Create(OpCodes.Ldarg_2)); il.Append(il.Create(OpCodes.Ldarg_S, m.Parameters[5])); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Stloc, vDb));
+
+        il.Append(il.Create(OpCodes.Ldc_R4, 2.0f)); il.Append(il.Create(OpCodes.Ldloc, vDr)); il.Append(il.Create(OpCodes.Mul)); il.Append(il.Create(OpCodes.Ldloc, vDr)); il.Append(il.Create(OpCodes.Mul));
+        il.Append(il.Create(OpCodes.Ldc_R4, 4.0f)); il.Append(il.Create(OpCodes.Ldloc, vDg)); il.Append(il.Create(OpCodes.Mul)); il.Append(il.Create(OpCodes.Ldloc, vDg)); il.Append(il.Create(OpCodes.Mul)); il.Append(il.Create(OpCodes.Add));
+        il.Append(il.Create(OpCodes.Ldc_R4, 3.0f)); il.Append(il.Create(OpCodes.Ldloc, vDb)); il.Append(il.Create(OpCodes.Mul)); il.Append(il.Create(OpCodes.Ldloc, vDb)); il.Append(il.Create(OpCodes.Mul)); il.Append(il.Create(OpCodes.Add));
+        il.Append(il.Create(OpCodes.Ret));
+        return m;
+    }
+
+    private static MethodDefinition BuildColorSatMethod(TypeReference trSingle)
+    {
+        // public static float PB_ColorSat(float r, float g, float b) => max(r,g,b) - min(r,g,b)
+        var m = new MethodDefinition(MethodColorSat, MethodAttributes.Public | MethodAttributes.Static, trSingle);
+        m.Parameters.Add(new ParameterDefinition("r", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("g", ParameterAttributes.None, trSingle));
+        m.Parameters.Add(new ParameterDefinition("b", ParameterAttributes.None, trSingle));
+        m.Body.InitLocals = true;
+        var vMax = new VariableDefinition(trSingle);
+        var vMin = new VariableDefinition(trSingle);
+        m.Body.Variables.Add(vMax);
+        m.Body.Variables.Add(vMin);
+
+        var il = m.Body.GetILProcessor();
+        var lblNoGMax = il.Create(OpCodes.Ldarg_2);
+        var lblNoBMax = il.Create(OpCodes.Ldarg_0);
+        var lblNoGMin = il.Create(OpCodes.Ldarg_2);
+        var lblNoBMin = il.Create(OpCodes.Ldloc, vMax);
+
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Stloc, vMax));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldloc, vMax)); il.Append(il.Create(OpCodes.Ble_Un, lblNoGMax));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Stloc, vMax));
+        il.Append(lblNoGMax); il.Append(il.Create(OpCodes.Ldloc, vMax)); il.Append(il.Create(OpCodes.Ble_Un, lblNoBMax));
+        il.Append(il.Create(OpCodes.Ldarg_2)); il.Append(il.Create(OpCodes.Stloc, vMax));
+        il.Append(lblNoBMax); il.Append(il.Create(OpCodes.Stloc, vMin));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldloc, vMin)); il.Append(il.Create(OpCodes.Bge_Un, lblNoGMin));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Stloc, vMin));
+        il.Append(lblNoGMin); il.Append(il.Create(OpCodes.Ldloc, vMin)); il.Append(il.Create(OpCodes.Bge_Un, lblNoBMin));
+        il.Append(il.Create(OpCodes.Ldarg_2)); il.Append(il.Create(OpCodes.Stloc, vMin));
+        il.Append(lblNoBMin); il.Append(il.Create(OpCodes.Ldloc, vMin)); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Ret));
+        return m;
+    }
+
+    private static MethodDefinition BuildPickAdaptiveStyleMethod(
+        TypeReference trInt32, TypeReference trSingle, TypeReference trMaterial, TypeReference trColor,
+        TypeDefinition builderType, TypeDefinition cubeClickable,
+        FieldDefinition fVoxelProgress, FieldDefinition fMats,
+        FieldDefinition fXBounds, FieldDefinition fYBounds, FieldDefinition fZBounds,
+        FieldDefinition fCubeX, FieldDefinition fCubeY, FieldDefinition fCubeZ, FieldDefinition fCubeDarkMode,
+        MethodReference fnVoxelProgGet, MethodReference fnMatListCount, MethodReference fnMatListItem,
+        MethodReference fnObjBool, MethodReference fnMatGetCol,
+        FieldReference fColR, FieldReference fColG, FieldReference fColB,
+        MethodDefinition mColorDistSq, MethodDefinition mColorSat)
+    {
+        // public static int PB_PickAdaptiveStyle(Builder b, CubeClickable cube) -> 0..5 (Cyan, Magenta, Lime, Coral, Yellow, Blue)
+        var m = new MethodDefinition(MethodPickAdaptive, MethodAttributes.Public | MethodAttributes.Static, trInt32);
+        m.Parameters.Add(new ParameterDefinition("b", ParameterAttributes.None, builderType));
+        m.Parameters.Add(new ParameterDefinition("cube", ParameterAttributes.None, cubeClickable));
+        m.Body.InitLocals = true;
+
+        var vM0        = new VariableDefinition(trSingle);
+        var vM1        = new VariableDefinition(trSingle);
+        var vM2        = new VariableDefinition(trSingle);
+        var vM3        = new VariableDefinition(trSingle);
+        var vM4        = new VariableDefinition(trSingle);
+        var vM5        = new VariableDefinition(trSingle);
+        var vSamples   = new VariableDefinition(trInt32);
+        var vMatsCount = new VariableDefinition(trInt32);
+        var vCx        = new VariableDefinition(trInt32);
+        var vCy        = new VariableDefinition(trInt32);
+        var vCz        = new VariableDefinition(trInt32);
+        var vDy        = new VariableDefinition(trInt32);
+        var vDx        = new VariableDefinition(trInt32);
+        var vDz        = new VariableDefinition(trInt32);
+        var vNy        = new VariableDefinition(trInt32);
+        var vNx        = new VariableDefinition(trInt32);
+        var vNz        = new VariableDefinition(trInt32);
+        var vProg      = new VariableDefinition(trInt32);
+        var vMat       = new VariableDefinition(trMaterial);
+        var vCol       = new VariableDefinition(trColor);
+        var vNr        = new VariableDefinition(trSingle);
+        var vNg        = new VariableDefinition(trSingle);
+        var vNb        = new VariableDefinition(trSingle);
+        var vW         = new VariableDefinition(trSingle);
+        var vDist      = new VariableDefinition(trSingle);
+        var vBestVal   = new VariableDefinition(trSingle);
+        var vBestIdx   = new VariableDefinition(trInt32);
+        var vBaseMin   = new VariableDefinition(trSingle);
+
+        foreach (var v in new[] { vM0, vM1, vM2, vM3, vM4, vM5, vSamples, vMatsCount, vCx, vCy, vCz, vDy, vDx, vDz, vNy, vNx, vNz, vProg, vMat, vCol, vNr, vNg, vNb, vW, vDist, vBestVal, vBestIdx, vBaseMin })
+            m.Body.Variables.Add(v);
+
+        var il = m.Body.GetILProcessor();
+
+        (float r, float g, float b, VariableDefinition mVar)[] cands =
+        {
+            (0.12f, 0.90f, 0.98f, vM0), // 0: Ciano Elettrico
+            (1.00f, 0.18f, 0.96f, vM1), // 1: Magenta Neon
+            (0.61f, 1.00f, 0.10f, vM2), // 2: Lime Acido
+            (1.00f, 0.16f, 0.18f, vM3), // 3: Rosso Corallo
+            (1.00f, 0.92f, 0.00f, vM4), // 4: Giallo Solare
+            (0.20f, 0.42f, 1.00f, vM5)  // 5: Blu Elettrico
+        };
+
+        void EmitUpdateCands()
+        {
+            foreach (var c in cands)
+            {
+                var lblSkip = il.Create(OpCodes.Nop);
+                il.Append(il.Create(OpCodes.Ldc_R4, c.r));
+                il.Append(il.Create(OpCodes.Ldc_R4, c.g));
+                il.Append(il.Create(OpCodes.Ldc_R4, c.b));
+                il.Append(il.Create(OpCodes.Ldloc, vNr));
+                il.Append(il.Create(OpCodes.Ldloc, vNg));
+                il.Append(il.Create(OpCodes.Ldloc, vNb));
+                il.Append(il.Create(OpCodes.Call, mColorDistSq));
+                il.Append(il.Create(OpCodes.Ldloc, vW));
+                il.Append(il.Create(OpCodes.Mul));
+                il.Append(il.Create(OpCodes.Stloc, vDist));
+                il.Append(il.Create(OpCodes.Ldloc, vDist));
+                il.Append(il.Create(OpCodes.Ldloc, c.mVar));
+                il.Append(il.Create(OpCodes.Bge_Un, lblSkip));
+                il.Append(il.Create(OpCodes.Ldloc, vDist));
+                il.Append(il.Create(OpCodes.Stloc, c.mVar));
+                il.Append(lblSkip);
+            }
+        }
+
+        // Init m0..m5 = 99f, vBaseMin = 99f, samples = 0
+        foreach (var c in cands)
+        {
+            il.Append(il.Create(OpCodes.Ldc_R4, 99.0f));
+            il.Append(il.Create(OpCodes.Stloc, c.mVar));
+        }
+        il.Append(il.Create(OpCodes.Ldc_R4, 99.0f));
+        il.Append(il.Create(OpCodes.Stloc, vBaseMin));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));
+        il.Append(il.Create(OpCodes.Stloc, vSamples));
+
+        var lblAfterScan = il.Create(OpCodes.Nop);
+
+        // Guardie null su b, cube, voxelProgress, mats
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Brfalse, lblAfterScan));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Brfalse, lblAfterScan));
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fVoxelProgress)); il.Append(il.Create(OpCodes.Brfalse, lblAfterScan));
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fMats));          il.Append(il.Create(OpCodes.Brfalse, lblAfterScan));
+
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fMats)); il.Append(il.Create(OpCodes.Callvirt, fnMatListCount)); il.Append(il.Create(OpCodes.Stloc, vMatsCount));
+        il.Append(il.Create(OpCodes.Ldloc, vMatsCount)); il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Ble, lblAfterScan));
+
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldfld, fCubeX)); il.Append(il.Create(OpCodes.Stloc, vCx));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldfld, fCubeY)); il.Append(il.Create(OpCodes.Stloc, vCy));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldfld, fCubeZ)); il.Append(il.Create(OpCodes.Stloc, vCz));
+
+        // 3D scan: dy in [-1..1], dx in [-2..2], dz in [-2..2]
+        var lblDyCheck = il.Create(OpCodes.Ldloc, vDy);
+        var lblDyBody  = il.Create(OpCodes.Ldloc, vCy);
+        var lblDyInc   = il.Create(OpCodes.Ldloc, vDy);
+
+        var lblDxCheck = il.Create(OpCodes.Ldloc, vDx);
+        var lblDxBody  = il.Create(OpCodes.Ldloc, vCx);
+        var lblDxInc   = il.Create(OpCodes.Ldloc, vDx);
+
+        var lblDzCheck = il.Create(OpCodes.Ldloc, vDz);
+        var lblDzBody  = il.Create(OpCodes.Ldloc, vDx);
+        var lblDzInc   = il.Create(OpCodes.Ldloc, vDz);
+
+        il.Append(il.Create(OpCodes.Ldc_I4_M1)); il.Append(il.Create(OpCodes.Stloc, vDy));
+        il.Append(il.Create(OpCodes.Br, lblDyCheck));
+
+        il.Append(lblDyBody);
+        il.Append(il.Create(OpCodes.Ldloc, vDy)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vNy));
+        il.Append(il.Create(OpCodes.Ldloc, vNy)); il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Blt, lblDyInc));
+        il.Append(il.Create(OpCodes.Ldloc, vNy)); il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fYBounds)); il.Append(il.Create(OpCodes.Bge, lblDyInc));
+
+        il.Append(il.Create(OpCodes.Ldc_I4, -2)); il.Append(il.Create(OpCodes.Stloc, vDx));
+        il.Append(il.Create(OpCodes.Br, lblDxCheck));
+
+        il.Append(lblDxBody);
+        il.Append(il.Create(OpCodes.Ldloc, vDx)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vNx));
+        il.Append(il.Create(OpCodes.Ldloc, vNx)); il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Blt, lblDxInc));
+        il.Append(il.Create(OpCodes.Ldloc, vNx)); il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fXBounds)); il.Append(il.Create(OpCodes.Bge, lblDxInc));
+
+        il.Append(il.Create(OpCodes.Ldc_I4, -2)); il.Append(il.Create(OpCodes.Stloc, vDz));
+        il.Append(il.Create(OpCodes.Br, lblDzCheck));
+
+        // Body dz: skip (0,0,0)
+        il.Append(lblDzBody);
+        var lblNotSelf = il.Create(OpCodes.Ldloc, vCz);
+        il.Append(il.Create(OpCodes.Brtrue, lblNotSelf));
+        il.Append(il.Create(OpCodes.Ldloc, vDy)); il.Append(il.Create(OpCodes.Brtrue, lblNotSelf));
+        il.Append(il.Create(OpCodes.Ldloc, vDz)); il.Append(il.Create(OpCodes.Brfalse, lblDzInc));
+
+        il.Append(lblNotSelf);
+        il.Append(il.Create(OpCodes.Ldloc, vDz)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vNz));
+        il.Append(il.Create(OpCodes.Ldloc, vNz)); il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Blt, lblDzInc));
+        il.Append(il.Create(OpCodes.Ldloc, vNz)); il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fZBounds)); il.Append(il.Create(OpCodes.Bge, lblDzInc));
+
+        // p = voxelProgress[nx, ny, nz]
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fVoxelProgress));
+        il.Append(il.Create(OpCodes.Ldloc, vNx)); il.Append(il.Create(OpCodes.Ldloc, vNy)); il.Append(il.Create(OpCodes.Ldloc, vNz));
+        il.Append(il.Create(OpCodes.Call, fnVoxelProgGet));
+        il.Append(il.Create(OpCodes.Stloc, vProg));
+
+        il.Append(il.Create(OpCodes.Ldloc, vProg)); il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Blt, lblDzInc));
+        il.Append(il.Create(OpCodes.Ldloc, vProg)); il.Append(il.Create(OpCodes.Ldloc, vMatsCount)); il.Append(il.Create(OpCodes.Bge, lblDzInc));
+
+        // pm = b.mats[p]; if (!pm) continue;
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fMats));
+        il.Append(il.Create(OpCodes.Ldloc, vProg));
+        il.Append(il.Create(OpCodes.Callvirt, fnMatListItem));
+        il.Append(il.Create(OpCodes.Stloc, vMat));
+        il.Append(il.Create(OpCodes.Ldloc, vMat)); il.Append(il.Create(OpCodes.Call, fnObjBool)); il.Append(il.Create(OpCodes.Brfalse, lblDzInc));
+
+        // nc = pm.color
+        il.Append(il.Create(OpCodes.Ldloc, vMat)); il.Append(il.Create(OpCodes.Callvirt, fnMatGetCol)); il.Append(il.Create(OpCodes.Stloc, vCol));
+        il.Append(il.Create(OpCodes.Ldloc, vCol)); il.Append(il.Create(OpCodes.Ldfld, fColR)); il.Append(il.Create(OpCodes.Stloc, vNr));
+        il.Append(il.Create(OpCodes.Ldloc, vCol)); il.Append(il.Create(OpCodes.Ldfld, fColG)); il.Append(il.Create(OpCodes.Stloc, vNg));
+        il.Append(il.Create(OpCodes.Ldloc, vCol)); il.Append(il.Create(OpCodes.Ldfld, fColB)); il.Append(il.Create(OpCodes.Stloc, vNb));
+
+        // weight = (|dx|<=1 && |dz|<=1) ? 1.0f : 1.40f
+        // Trigger basso contrasto SOLO sui vicini visibili a diretto contatto sullo stesso layer (dy==0 && |dx|<=1 && |dz|<=1)
+        // con saturazione bassa (sat < 0.24: bianco/grigio/argento/beige) e vicini al grigio base (dist < 0.75)!
+        var lblScoreVoxel = il.Create(OpCodes.Nop);
+        il.Append(il.Create(OpCodes.Ldc_R4, 1.40f)); il.Append(il.Create(OpCodes.Stloc, vW));
+        il.Append(il.Create(OpCodes.Ldloc, vDx)); il.Append(il.Create(OpCodes.Ldc_I4_M1)); il.Append(il.Create(OpCodes.Blt, lblScoreVoxel));
+        il.Append(il.Create(OpCodes.Ldloc, vDx)); il.Append(il.Create(OpCodes.Ldc_I4_1));  il.Append(il.Create(OpCodes.Bgt, lblScoreVoxel));
+        il.Append(il.Create(OpCodes.Ldloc, vDz)); il.Append(il.Create(OpCodes.Ldc_I4_M1)); il.Append(il.Create(OpCodes.Blt, lblScoreVoxel));
+        il.Append(il.Create(OpCodes.Ldloc, vDz)); il.Append(il.Create(OpCodes.Ldc_I4_1));  il.Append(il.Create(OpCodes.Bgt, lblScoreVoxel));
+        il.Append(il.Create(OpCodes.Ldc_R4, 1.00f)); il.Append(il.Create(OpCodes.Stloc, vW));
+
+        // Ignora i layer sotto/sopra per il trigger (evita falsi positivi da voxel nascosti sotto!)
+        il.Append(il.Create(OpCodes.Ldloc, vDy)); il.Append(il.Create(OpCodes.Brtrue, lblScoreVoxel));
+
+        // Ignora colori vividi/saturi (rosso/arancio/blu/verde contrastano già benissimo col grigio)
+        il.Append(il.Create(OpCodes.Ldloc, vNr)); il.Append(il.Create(OpCodes.Ldloc, vNg)); il.Append(il.Create(OpCodes.Ldloc, vNb));
+        il.Append(il.Create(OpCodes.Call, mColorSat));
+        il.Append(il.Create(OpCodes.Ldc_R4, 0.24f));
+        il.Append(il.Create(OpCodes.Bge_Un, lblScoreVoxel));
+
+        // Controlla distanza dal grigio base Voxels (0.66, 0.72, 0.80)
+        il.Append(il.Create(OpCodes.Ldc_R4, 0.66f)); il.Append(il.Create(OpCodes.Ldc_R4, 0.72f)); il.Append(il.Create(OpCodes.Ldc_R4, 0.80f));
+        il.Append(il.Create(OpCodes.Ldloc, vNr)); il.Append(il.Create(OpCodes.Ldloc, vNg)); il.Append(il.Create(OpCodes.Ldloc, vNb));
+        il.Append(il.Create(OpCodes.Call, mColorDistSq));
+        il.Append(il.Create(OpCodes.Stloc, vDist));
+        il.Append(il.Create(OpCodes.Ldloc, vDist)); il.Append(il.Create(OpCodes.Ldc_R4, 0.75f)); il.Append(il.Create(OpCodes.Bge_Un, lblScoreVoxel));
+
+        // Basso contrasto rilevato sullo stesso layer! Segna vSamples = 1 (flag trigger)
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Stloc, vSamples));
+
+        il.Append(lblScoreVoxel);
+        EmitUpdateCands();
+
+        il.Append(lblDzInc);
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vDz));
+        il.Append(lblDzCheck);
+        il.Append(il.Create(OpCodes.Ldc_I4_2)); il.Append(il.Create(OpCodes.Ble, lblDzBody));
+
+        il.Append(lblDxInc);
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vDx));
+        il.Append(lblDxCheck);
+        il.Append(il.Create(OpCodes.Ldc_I4_2)); il.Append(il.Create(OpCodes.Ble, lblDxBody));
+
+        il.Append(lblDyInc);
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vDy));
+        il.Append(lblDyCheck);
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Ble, lblDyBody));
+
+        il.Append(lblAfterScan);
+
+        // Di base resta GRIGIO (-1): cambia colore SOLO se un vicino visibile sullo stesso layer ha basso contrasto col grigio!
+        var lblRetGray = il.Create(OpCodes.Ldc_I4_M1);
+        il.Append(il.Create(OpCodes.Ldloc, vSamples)); il.Append(il.Create(OpCodes.Brfalse, lblRetGray));
+
+        // Serve cambiare colore: valuta anche il tono dei voxel non colorati (darkMode ? 0.25 : 0.88) come vincolo secondario (1.25x)
+        var lblLightBg = il.Create(OpCodes.Ldc_R4, 0.88f);
+        var lblBgSet   = il.Create(OpCodes.Stloc, vNr);
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Brfalse, lblLightBg));
+        il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Ldfld, fCubeDarkMode)); il.Append(il.Create(OpCodes.Brfalse, lblLightBg));
+        il.Append(il.Create(OpCodes.Ldc_R4, 0.25f)); il.Append(il.Create(OpCodes.Br, lblBgSet));
+        il.Append(lblLightBg);
+        il.Append(lblBgSet);
+        il.Append(il.Create(OpCodes.Ldloc, vNr)); il.Append(il.Create(OpCodes.Stloc, vNg));
+        il.Append(il.Create(OpCodes.Ldloc, vNr)); il.Append(il.Create(OpCodes.Stloc, vNb));
+        il.Append(il.Create(OpCodes.Ldc_R4, 1.25f)); il.Append(il.Create(OpCodes.Stloc, vW));
+        EmitUpdateCands();
+
+        // argmax(vM0..vM5)
+        il.Append(il.Create(OpCodes.Ldloc, vM0)); il.Append(il.Create(OpCodes.Stloc, vBestVal));
+        il.Append(il.Create(OpCodes.Ldc_I4_0));   il.Append(il.Create(OpCodes.Stloc, vBestIdx));
+        for (int ci = 1; ci < cands.Length; ci++)
+        {
+            var lblSkipBeat = il.Create(OpCodes.Nop);
+            il.Append(il.Create(OpCodes.Ldloc, cands[ci].mVar));
+            il.Append(il.Create(OpCodes.Ldloc, vBestVal));
+            il.Append(il.Create(OpCodes.Ble_Un, lblSkipBeat));
+            il.Append(il.Create(OpCodes.Ldloc, cands[ci].mVar));
+            il.Append(il.Create(OpCodes.Stloc, vBestVal));
+            il.Append(il.Create(OpCodes.Ldc_I4, ci));
+            il.Append(il.Create(OpCodes.Stloc, vBestIdx));
+            il.Append(lblSkipBeat);
+        }
+
+        il.Append(il.Create(OpCodes.Ldloc, vBestIdx));
+        il.Append(il.Create(OpCodes.Ret));
+
+        il.Append(lblRetGray);
+        il.Append(il.Create(OpCodes.Ret));
+        return m;
+    }
+
+    private static MethodDefinition BuildRefreshAdaptiveNeighborsMethod(
+        TypeReference trVoid, TypeReference trInt32, TypeDefinition cubeClickable,
+        FieldDefinition fldHighlighter, FieldDefinition fldHighlightStyle,
+        FieldDefinition fClickableList, FieldDefinition fSelCol,
+        FieldDefinition fCubeX, FieldDefinition fCubeY, FieldDefinition fCubeZ,
+        FieldDefinition fCubeCol, FieldDefinition fCubeBurnt,
+        MethodReference fnCubeListCount, MethodReference fnCubeListItem,
+        MethodReference fnMathAbs, MethodDefinition mCubeRefr)
+    {
+        // public void PB_RefreshAdaptiveNeighbors(int cx, int cy, int cz)
+        var m = new MethodDefinition(MethodRefreshAdapt, MethodAttributes.Public, trVoid);
+        m.Parameters.Add(new ParameterDefinition("cx", ParameterAttributes.None, trInt32));
+        m.Parameters.Add(new ParameterDefinition("cy", ParameterAttributes.None, trInt32));
+        m.Parameters.Add(new ParameterDefinition("cz", ParameterAttributes.None, trInt32));
+        m.Body.InitLocals = true;
+        var vIdx  = new VariableDefinition(trInt32);
+        var vCube = new VariableDefinition(cubeClickable);
+        m.Body.Variables.Add(vIdx);
+        m.Body.Variables.Add(vCube);
+
+        var il = m.Body.GetILProcessor();
+        var lblRet      = il.Create(OpCodes.Ret);
+        var lblLoopChk  = il.Create(OpCodes.Ldloc, vIdx);
+        var lblLoopBody = il.Create(OpCodes.Ldarg_0);
+        var lblLoopNext = il.Create(OpCodes.Ldloc, vIdx);
+
+        // Fast exit: solo quando Evidenziatore è attivo in modalità Adattiva (Style == 5)
+        il.Append(il.Create(OpCodes.Ldsfld, fldHighlighter)); il.Append(il.Create(OpCodes.Brfalse, lblRet));
+        il.Append(il.Create(OpCodes.Ldsfld, fldHighlightStyle)); il.Append(il.Create(OpCodes.Ldc_I4_5)); il.Append(il.Create(OpCodes.Bne_Un, lblRet));
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fClickableList)); il.Append(il.Create(OpCodes.Brfalse, lblRet));
+
+        il.Append(il.Create(OpCodes.Ldc_I4_0)); il.Append(il.Create(OpCodes.Stloc, vIdx));
+        il.Append(il.Create(OpCodes.Br, lblLoopChk));
+
+        il.Append(lblLoopBody);
+        il.Append(il.Create(OpCodes.Ldfld, fClickableList));
+        il.Append(il.Create(OpCodes.Ldloc, vIdx));
+        il.Append(il.Create(OpCodes.Callvirt, fnCubeListItem));
+        il.Append(il.Create(OpCodes.Stloc, vCube));
+
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Brfalse, lblLoopNext));
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Ldfld, fCubeBurnt)); il.Append(il.Create(OpCodes.Brtrue, lblLoopNext));
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Ldfld, fCubeCol));
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fSelCol));
+        il.Append(il.Create(OpCodes.Bne_Un, lblLoopNext));
+
+        // |c.x - cx| <= 2 && |c.y - cy| <= 1 && |c.z - cz| <= 2
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Ldfld, fCubeX)); il.Append(il.Create(OpCodes.Ldarg_1)); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Call, fnMathAbs)); il.Append(il.Create(OpCodes.Ldc_I4_2)); il.Append(il.Create(OpCodes.Bgt, lblLoopNext));
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Ldfld, fCubeY)); il.Append(il.Create(OpCodes.Ldarg_2)); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Call, fnMathAbs)); il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Bgt, lblLoopNext));
+        il.Append(il.Create(OpCodes.Ldloc, vCube)); il.Append(il.Create(OpCodes.Ldfld, fCubeZ)); il.Append(il.Create(OpCodes.Ldarg_3)); il.Append(il.Create(OpCodes.Sub)); il.Append(il.Create(OpCodes.Call, fnMathAbs)); il.Append(il.Create(OpCodes.Ldc_I4_2)); il.Append(il.Create(OpCodes.Bgt, lblLoopNext));
+
+        il.Append(il.Create(OpCodes.Ldloc, vCube));
+        il.Append(il.Create(OpCodes.Callvirt, mCubeRefr));
+
+        il.Append(lblLoopNext);
+        il.Append(il.Create(OpCodes.Ldc_I4_1)); il.Append(il.Create(OpCodes.Add)); il.Append(il.Create(OpCodes.Stloc, vIdx));
+
+        il.Append(lblLoopChk);
+        il.Append(il.Create(OpCodes.Ldarg_0)); il.Append(il.Create(OpCodes.Ldfld, fClickableList)); il.Append(il.Create(OpCodes.Callvirt, fnCubeListCount));
+        il.Append(il.Create(OpCodes.Blt, lblLoopBody));
+
+        il.Append(lblRet);
+        return m;
+    }
+
     private static MethodDefinition BuildGetHighlightMaterialMethod(
         TypeReference trMaterial, TypeReference trInt32, TypeDefinition cubeClickable,
         FieldDefinition fldHighlighter, FieldDefinition fldHighlightStyle,
         FieldDefinition fldMatGray, FieldDefinition fldMatCyan, FieldDefinition fldMatMagenta,
         FieldDefinition fldMatLime, FieldDefinition fldMatViolet,
-        MethodDefinition mBuilderGetInst, FieldDefinition fBaseMat, FieldDefinition fMatsIncDef,
-        FieldDefinition fCubeCol,
+        FieldDefinition fldMatCoral, FieldDefinition fldMatYellow, FieldDefinition fldMatBlue,
+        MethodDefinition mBuilderGetInst, FieldDefinition fBaseMat, MethodDefinition mPickAdaptive,
         MethodReference fnObjBool, MethodReference fnMatCtor, MethodReference fnMatSetCol,
-        MethodReference fnColorCtor4, MethodReference fnMatListCount, MethodReference fnMatListItem)
+        MethodReference fnColorCtor4)
     {
         // public static Material PB_GetHighlightMaterial(Material fallback, CubeClickable cube)
         var m = new MethodDefinition(MethodGetHighMat, MethodAttributes.Public | MethodAttributes.Static, trMaterial);
@@ -574,10 +1018,10 @@ internal sealed class VoxelsIlPatcher
         m.Body.InitLocals = true;
         var vBuilder = new VariableDefinition(mBuilderGetInst.ReturnType);
         var vMat     = new VariableDefinition(trMaterial);
-        var vColIdx  = new VariableDefinition(trInt32);
+        var vBest    = new VariableDefinition(trInt32);
         m.Body.Variables.Add(vBuilder);
         m.Body.Variables.Add(vMat);
-        m.Body.Variables.Add(vColIdx);
+        m.Body.Variables.Add(vBest);
 
         var il = m.Body.GetILProcessor();
         var lblFallback = il.Create(OpCodes.Ldarg_0);
@@ -643,33 +1087,50 @@ internal sealed class VoxelsIlPatcher
         il.Append(il.Create(OpCodes.Ldsfld, fldMatViolet));
         il.Append(il.Create(OpCodes.Ret));
 
-        // Style 5: Anteprima (Builder.matsIncorrectDefault[cube.colIndex])
+        // Style 5: Adattivo 3D in tempo reale (base Grigio; cambia colore solo se poco visibile contro i vicini colorati!)
         il.Append(lblStyle5);
         il.Append(il.Create(OpCodes.Ldc_I4_5));
         il.Append(il.Create(OpCodes.Bne_Un, lblFallback));
 
         il.Append(il.Create(OpCodes.Ldloc, vBuilder));
-        il.Append(il.Create(OpCodes.Ldfld, fMatsIncDef));
-        il.Append(il.Create(OpCodes.Brfalse, lblFallback));
-
         il.Append(il.Create(OpCodes.Ldarg_1));
-        il.Append(il.Create(OpCodes.Ldfld, fCubeCol));
-        il.Append(il.Create(OpCodes.Stloc, vColIdx));
+        il.Append(il.Create(OpCodes.Call, mPickAdaptive));
+        il.Append(il.Create(OpCodes.Stloc, vBest));
 
-        il.Append(il.Create(OpCodes.Ldloc, vColIdx));
+        // Se vBest < 0 -> grigio neutro base (PB_MatGray)
+        var lblPickVivid = il.Create(OpCodes.Nop);
+        il.Append(il.Create(OpCodes.Ldloc, vBest));
         il.Append(il.Create(OpCodes.Ldc_I4_0));
-        il.Append(il.Create(OpCodes.Blt, lblFallback));
+        il.Append(il.Create(OpCodes.Bge, lblPickVivid));
+        EmitLazyColorMat(il, vBuilder, vMat, fldMatGray, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, 0.66f, 0.72f, 0.80f);
+        il.Append(il.Create(OpCodes.Ldsfld, fldMatGray));
+        il.Append(il.Create(OpCodes.Ret));
+        il.Append(lblPickVivid);
 
-        il.Append(il.Create(OpCodes.Ldloc, vColIdx));
-        il.Append(il.Create(OpCodes.Ldloc, vBuilder));
-        il.Append(il.Create(OpCodes.Ldfld, fMatsIncDef));
-        il.Append(il.Create(OpCodes.Callvirt, fnMatListCount));
-        il.Append(il.Create(OpCodes.Bge, lblFallback));
+        (FieldDefinition fld, float r, float g, float b)[] pool =
+        {
+            (fldMatCyan,    0.12f, 0.90f, 0.98f),
+            (fldMatMagenta, 1.00f, 0.18f, 0.96f),
+            (fldMatLime,    0.61f, 1.00f, 0.10f),
+            (fldMatCoral,   1.00f, 0.16f, 0.18f),
+            (fldMatYellow,  1.00f, 0.92f, 0.00f),
+            (fldMatBlue,    0.20f, 0.42f, 1.00f)
+        };
 
-        il.Append(il.Create(OpCodes.Ldloc, vBuilder));
-        il.Append(il.Create(OpCodes.Ldfld, fMatsIncDef));
-        il.Append(il.Create(OpCodes.Ldloc, vColIdx));
-        il.Append(il.Create(OpCodes.Callvirt, fnMatListItem));
+        for (int pi = 0; pi < pool.Length - 1; pi++)
+        {
+            var lblNextP = il.Create(OpCodes.Nop);
+            il.Append(il.Create(OpCodes.Ldloc, vBest));
+            il.Append(il.Create(OpCodes.Ldc_I4, pi));
+            il.Append(il.Create(OpCodes.Bne_Un, lblNextP));
+            EmitLazyColorMat(il, vBuilder, vMat, pool[pi].fld, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, pool[pi].r, pool[pi].g, pool[pi].b);
+            il.Append(il.Create(OpCodes.Ldsfld, pool[pi].fld));
+            il.Append(il.Create(OpCodes.Ret));
+            il.Append(lblNextP);
+        }
+        var lastP = pool[pool.Length - 1];
+        EmitLazyColorMat(il, vBuilder, vMat, lastP.fld, fBaseMat, fnObjBool, fnMatCtor, fnMatSetCol, fnColorCtor4, lastP.r, lastP.g, lastP.b);
+        il.Append(il.Create(OpCodes.Ldsfld, lastP.fld));
         il.Append(il.Create(OpCodes.Ret));
 
         il.Append(lblFallback);
@@ -1681,7 +2142,9 @@ internal sealed class VoxelsIlPatcher
         il.InsertBefore(first, il.Create(OpCodes.Call, mInEngineStep));
     }
 
-    private static void PatchBuilderSelectCube(MethodDefinition mSelect, FieldDefinition fldNoErrors, FieldDefinition fSelCol)
+    private static void PatchBuilderSelectCube(
+        MethodDefinition mSelect, FieldDefinition fldNoErrors, FieldDefinition fSelCol,
+        MethodDefinition mRefreshAdapt)
     {
         // Trova: ldarg.0; ldfld Int16[,,] Builder::voxelProgress ... call Set(...)
         // Che arriva subito dopo `if (voxelProgress[x,y,z] == selectedCol) return;`
@@ -1724,6 +2187,25 @@ internal sealed class VoxelsIlPatcher
         il.InsertAfter(i4, i5);
         il.InsertAfter(i5, i6);
         il.InsertAfter(i6, origLdarg0);
+
+        // Refresh adattivo in tempo reale subito dopo CreateBasicVoxel(x, y, z)
+        Instruction? callBasic = mSelect.Body.Instructions.FirstOrDefault(x =>
+            (x.OpCode == OpCodes.Call || x.OpCode == OpCodes.Callvirt) &&
+            x.Operand is MethodReference mr &&
+            mr.Name == "CreateBasicVoxel");
+        if (callBasic != null)
+        {
+            var r0 = il.Create(OpCodes.Ldarg_0);
+            var r1 = il.Create(OpCodes.Ldarg_1);
+            var r2 = il.Create(OpCodes.Ldarg_2);
+            var r3 = il.Create(OpCodes.Ldarg_3);
+            var r4 = il.Create(OpCodes.Call, mRefreshAdapt);
+            il.InsertAfter(callBasic, r0);
+            il.InsertAfter(r0, r1);
+            il.InsertAfter(r1, r2);
+            il.InsertAfter(r2, r3);
+            il.InsertAfter(r3, r4);
+        }
     }
 
     private static void PatchCubeClickableHolding(

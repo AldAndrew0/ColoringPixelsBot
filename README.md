@@ -36,14 +36,14 @@ Tutti i dettagli sul funzionamento interno e la storia di ogni versione sono dis
   * *Serie 26.4 (Mod Menu & Clean Architecture)*: [`v26.4.0`](docs/releases/v26.4.0.md) • [`v26.4.1`](docs/releases/v26.4.1.md) • [`v26.4.2`](docs/releases/v26.4.2.md) • [`v26.4.3`](docs/releases/v26.4.3.md) • [`v26.4.4`](docs/releases/v26.4.4.md) • [`v26.4.5`](docs/releases/v26.4.5.md) • [`v26.4.6`](docs/releases/v26.4.6.md)
   * *Serie 26.5 (Motore In-Engine & Mod Avanzate)*: [`v26.5.0`](docs/releases/v26.5.0.md) • [`v26.5.1`](docs/releases/v26.5.1.md) • [`v26.5.2`](docs/releases/v26.5.2.md) • [`v26.5.3`](docs/releases/v26.5.3.md) • [`v26.5.4`](docs/releases/v26.5.4.md) • [`v26.5.5`](docs/releases/v26.5.5.md)
   * *Serie 26.6 (Multi-Gioco 2D Pixels + 3D Voxels)*: [`v26.6.0`](docs/releases/v26.6.0.md) • [`v26.6.1`](docs/releases/v26.6.1.md) • [`v26.6.2`](docs/releases/v26.6.2.md)
-  * *Serie 26.7 (Multi-Gioco 3× con WooLoop)*: [`v26.7.0`](docs/releases/v26.7.0.md) • [`v26.7.1`](docs/releases/v26.7.1.md) • **[`v26.7.2 (Latest)`](docs/releases/v26.7.2.md)**
+  * *Serie 26.7 (Multi-Gioco 3× con WooLoop)*: [`v26.7.0`](docs/releases/v26.7.0.md) • [`v26.7.1`](docs/releases/v26.7.1.md) • [`v26.7.2`](docs/releases/v26.7.2.md) • **[`v26.7.3 (Latest)`](docs/releases/v26.7.3.md)**
 
 ---
 
 ## 🚀 Download e Installazione
 
 1. Vai nella sezione **[Releases](../../releases/latest)** su GitHub.
-2. Scarica **`PixelBot_Installer_v26.7.2.exe`**.
+2. Scarica **`PixelBot_Installer_v26.7.3.exe`**.
 3. Avvia l'installazione guidata (non richiede permessi di amministratore).
 
 ## ⌨️ Tasti Rapidi (Solo 2 Tasti Personalizzabili + Stop)
